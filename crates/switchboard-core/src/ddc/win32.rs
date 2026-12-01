@@ -14,13 +14,13 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::edid::{EdidInfo, parse_edid};
-use super::vcp::{VCP_BRIGHTNESS, is_read_only_code};
 use super::{
     DdcError, DisplayDeviceInterface, MonitorInfo, VcpValue, edid_registry_subkey,
     format_monitor_id, parse_display_device_interface, parse_hwid, sanitize_display_device,
     sort_monitors,
 };
+use super::edid::{EdidInfo, parse_edid};
+use super::vcp::{VCP_BRIGHTNESS, is_read_only_code};
 
 type Handle = *mut c_void;
 type HMonitor = *mut c_void;

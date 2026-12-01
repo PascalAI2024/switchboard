@@ -235,8 +235,8 @@ fn cmd_list(json: bool) -> Result<(), String> {
         let primary = if m.primary { "yes" } else { "no" };
         let ddc_ok = if m.ddc { "yes" } else { "no" };
         println!(
-            "{:<4} {:<32} {:<7} {:<4} {:<4} 0x{:04x}  {:<14} {}",
-            idx, m.id, primary, ddc_ok, m.manufacturer, m.product_code, m.display_device, m.name
+            "{idx:<4} {:<32} {primary:<7} {ddc_ok:<4} {:<4} 0x{:04x}  {:<14} {}",
+            m.id, m.manufacturer, m.product_code, m.display_device, m.name
         );
     }
     Ok(())
@@ -426,8 +426,12 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
     // 1. Read and validate EVERY DDC-capable monitor before saving or writing any monitor.
     let mut originals: Vec<(MonitorInfo, VcpValue)> = Vec::with_capacity(targets.len());
     for monitor in targets {
-        let current = ddc::get_vcp(&monitor.id, params.code)
-            .map_err(|e| format!("failed to read VCP 0x{:02X} on {}: {e}", params.code, monitor.id))?;
+        let current = ddc::get_vcp(&monitor.id, params.code).map_err(|e| {
+            format!(
+                "failed to read VCP 0x{:02X} on {}: {e}",
+                params.code, monitor.id
+            )
+        })?;
         ddc::validate_vcp_write(
             params.code,
             params.value,
@@ -540,7 +544,7 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
     // Check if any after_set read failed now that all monitors are safely restored.
     let mut after_set_values: Vec<u16> = Vec::with_capacity(originals.len());
     let mut readback_errors: Vec<String> = Vec::new();
-    for ((monitor, _), res) in originals.iter().zip(after_set_results.into_iter()) {
+    for ((monitor, _), res) in originals.iter().zip(after_set_results) {
         match res {
             Ok(val) => after_set_values.push(val.current),
             Err(err) => readback_errors.push(format!("{}: {err}", monitor.id)),
@@ -702,16 +706,15 @@ fn cmd_restore(state_file: &Path, json: bool) -> Result<(), String> {
             let status = if out.ok { "ok" } else { "FAILED" };
             match out.read_back {
                 Some(rb) => println!(
-                    "Restore {} ({}) VCP {}: target={}, read_back={} [{}]",
-                    out.monitor_name, out.monitor_id, out.code_hex, out.restored_to, rb, status
+                    "Restore {} ({}) VCP {}: target={}, read_back={rb} [{status}]",
+                    out.monitor_name, out.monitor_id, out.code_hex, out.restored_to
                 ),
                 None => println!(
-                    "Restore {} ({}) VCP {}: target={} [{} ({})]",
+                    "Restore {} ({}) VCP {}: target={} [{status} ({})]",
                     out.monitor_name,
                     out.monitor_id,
                     out.code_hex,
                     out.restored_to,
-                    status,
                     out.error.as_deref().unwrap_or("unknown error")
                 ),
             }
@@ -751,7 +754,10 @@ fn cmd_caps(selector: &str, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_monitor<'a>(selector: &str, monitors: &'a [MonitorInfo]) -> Result<&'a MonitorInfo, String> {
+fn resolve_monitor<'a>(
+    selector: &str,
+    monitors: &'a [MonitorInfo],
+) -> Result<&'a MonitorInfo, String> {
     if let Some(m) = monitors.iter().find(|m| m.id == selector) {
         return Ok(m);
     }
@@ -858,8 +864,8 @@ fn parse_u16(s: &str) -> Result<u16, String> {
 mod tests {
     use clap::Parser;
 
-    use super::*;
     use crate::{Cli, Command};
+    use super::*;
 
     fn sample_monitors() -> Vec<MonitorInfo> {
         vec![
