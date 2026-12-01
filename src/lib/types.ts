@@ -106,3 +106,33 @@ export interface ResidentStatus {
   running: boolean;
   autostart: boolean;
 }
+
+export interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface LightingZoneView {
+  name: string;
+  zoneType: string;
+  ledCount: number;
+}
+
+export interface LightingControllerView {
+  index: number;
+  name: string;
+  vendor: string;
+  deviceType: string;
+  ledCount: number;
+  zones: LightingZoneView[];
+  colors: RgbColor[];
+}
+
+export interface LightingStatus {
+  running: boolean;
+  host: string;
+  port: number;
+  protocolVersion: number | null;
+  controllers: LightingControllerView[];
+}

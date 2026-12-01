@@ -1,4 +1,5 @@
 mod devices;
+mod lighting;
 mod monitors;
 
 use std::path::PathBuf;
@@ -92,7 +93,12 @@ pub fn run() {
             monitors::resident_status,
             monitors::start_resident,
             monitors::stop_resident,
-            monitors::set_resident_autostart
+            monitors::set_resident_autostart,
+            lighting::lighting_status,
+            lighting::set_lighting_color,
+            lighting::lighting_profiles,
+            lighting::load_lighting_profile,
+            lighting::open_openrgb_download
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
