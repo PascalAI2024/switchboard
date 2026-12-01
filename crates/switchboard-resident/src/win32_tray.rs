@@ -57,7 +57,6 @@ const NIF_TIP: u32 = 0x0000_0004;
 const MF_STRING: u32 = 0x0000_0000;
 const MF_SEPARATOR: u32 = 0x0000_0800;
 
-const TPM_LEFTALIGN: u32 = 0x0000;
 const TPM_RIGHTBUTTON: u32 = 0x0002;
 const TPM_BOTTOMALIGN: u32 = 0x0020;
 const TPM_NONOTIFY: u32 = 0x0080;
@@ -390,13 +389,10 @@ pub fn run_resident() -> Result<(), String> {
 
     let atom = unsafe { RegisterClassExW(&wc) };
     if atom == 0 {
-        return Err(format!(
-            "RegisterClassExW failed: {}",
-            io::Error::last_os_error()
-        ));
+        return Err(format!("RegisterClassExW failed: {}", io::Error::last_os_error()));
     }
-    let _class_guard = WindowClassGuard {
-        class_name: class_name.clone(),
+    let class_guard = WindowClassGuard {
+        class_name,
         h_instance,
     };
 
@@ -406,7 +402,7 @@ pub fn run_resident() -> Result<(), String> {
     let hwnd = unsafe {
         CreateWindowExW(
             0,
-            class_name.as_ptr(),
+            class_guard.class_name.as_ptr(),
             window_title.as_ptr(),
             0,
             0,
@@ -420,10 +416,7 @@ pub fn run_resident() -> Result<(), String> {
         )
     };
     if hwnd.is_null() {
-        return Err(format!(
-            "CreateWindowExW failed: {}",
-            io::Error::last_os_error()
-        ));
+        return Err(format!("CreateWindowExW failed: {}", io::Error::last_os_error()));
     }
 
     let taskbar_created_w = encode_utf16_nul("TaskbarCreated");
@@ -434,12 +427,7 @@ pub fn run_resident() -> Result<(), String> {
     let mut taken_hotkeys = Vec::new();
     for hk in loaded.hotkeys {
         let ok = unsafe {
-            RegisterHotKey(
-                hwnd,
-                hk.id,
-                hk.parsed.registration_modifiers(),
-                hk.parsed.vk,
-            )
+            RegisterHotKey(hwnd, hk.id, hk.parsed.registration_modifiers(), hk.parsed.vk)
         };
         if ok != 0 {
             registered_hotkeys.push(hk);
@@ -505,10 +493,7 @@ fn acquire_single_instance_mutex() -> Result<Option<MutexGuard>, String> {
     let name_w = encode_utf16_nul(MUTEX_NAME);
     let handle = unsafe { CreateMutexW(ptr::null(), 0, name_w.as_ptr()) };
     if handle.is_null() {
-        return Err(format!(
-            "CreateMutexW failed: {}",
-            io::Error::last_os_error()
-        ));
+        return Err(format!("CreateMutexW failed: {}", io::Error::last_os_error()));
     }
 
     let last_err = unsafe { GetLastError() };
@@ -525,12 +510,7 @@ fn acquire_single_instance_mutex() -> Result<Option<MutexGuard>, String> {
 fn resolve_config_path() -> Option<PathBuf> {
     let mut raw_path: *mut u16 = ptr::null_mut();
     let hr = unsafe {
-        SHGetKnownFolderPath(
-            &FOLDERID_ROAMING_APPDATA,
-            0,
-            ptr::null_mut(),
-            &mut raw_path,
-        )
+        SHGetKnownFolderPath(&FOLDERID_ROAMING_APPDATA, 0, ptr::null_mut(), &mut raw_path)
     };
     let _guard = CoTaskMemGuard(raw_path);
     if hr == S_OK && !raw_path.is_null() {
@@ -612,7 +592,7 @@ fn show_context_menu(hwnd: Hwnd) -> usize {
     let selected = unsafe {
         TrackPopupMenu(
             hmenu,
-            TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
+            TPM_BOTTOMALIGN | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
             pt.x,
             pt.y,
             0,

@@ -45,7 +45,8 @@ pub struct AdjustReport {
     pub skipped: Vec<SkippedMonitor>,
 }
 
-/// Return `true` if `code` is permitted for relative adjustment (`0x10` brightness or `0x12` contrast).
+/// Return `true` if `code` is permitted for relative adjustment
+/// (`0x10` brightness or `0x12` contrast).
 pub fn is_adjustable_code(code: u8) -> bool {
     matches!(code, VCP_BRIGHTNESS | VCP_CONTRAST)
 }
