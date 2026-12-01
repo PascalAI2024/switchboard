@@ -38,7 +38,9 @@ $logPath = Join-Path $runDir 'cdb.log'
 $labelPath = Join-Path $runDir 'labels.jsonl'
 $cmdPath = Join-Path $runDir 'cdb-commands.txt'
 $noSymDir = Join-Path $runDir 'nosym'
-$Devices = @($Devices | ForEach-Object { $_.ToLowerInvariant() })
+$Devices = @($Devices | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { $_.Trim().ToLowerInvariant() })
+# pwsh -File passes "dpi,polling_rate" as one string.
+$WatchCaps = @($WatchCaps | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 
 Add-Type -Namespace Switchboard -Name AppCaptureNative -MemberDefinition @'
 [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
