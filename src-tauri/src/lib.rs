@@ -1,4 +1,5 @@
 mod devices;
+mod monitors;
 
 use std::path::PathBuf;
 
@@ -83,7 +84,15 @@ pub fn run() {
             list_devices,
             list_diagnostics,
             read_capability,
-            write_capability
+            write_capability,
+            monitors::list_monitors,
+            monitors::read_monitor,
+            monitors::set_monitor_vcp,
+            monitors::set_all_monitors,
+            monitors::resident_status,
+            monitors::start_resident,
+            monitors::stop_resident,
+            monitors::set_resident_autostart
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
