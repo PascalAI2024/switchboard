@@ -419,8 +419,14 @@ fn cmd_hidpp_ping(target: &HidppDeviceArgs, json: bool) -> Result<(), String> {
     );
     for entry in &out.results {
         match entry.protocol {
-            Some(ver) => println!("  index 0x{:02x} ({:>3}): HID++ {ver}", entry.device_index, entry.device_index),
-            None => println!("  index 0x{:02x} ({:>3}): no response", entry.device_index, entry.device_index),
+            Some(ver) => println!(
+                "  index 0x{:02x} ({:>3}): HID++ {ver}",
+                entry.device_index, entry.device_index
+            ),
+            None => println!(
+                "  index 0x{:02x} ({:>3}): no response",
+                entry.device_index, entry.device_index
+            ),
         }
     }
     Ok(())
@@ -575,8 +581,9 @@ fn cmd_hidpp_dpi_set(
         ));
     }
 
-    let after_set = after_set_res
-        .map_err(|e| format!("DPI was restored to {original}, but read-back after set failed: {e}"))?;
+    let after_set = after_set_res.map_err(|e| {
+        format!("DPI was restored to {original}, but read-back after set failed: {e}")
+    })?;
 
     let out = SetRoundTripOutput {
         device: state.device,
@@ -756,18 +763,10 @@ fn cmd_hidpp_rate_set(
 }
 
 fn cmd_hidpp_restore(state_file: &Path, timeout_ms: i32, json: bool) -> Result<(), String> {
-    let raw = fs::read_to_string(state_file).map_err(|e| {
-        format!(
-            "failed to read state file '{}': {e}",
-            state_file.display()
-        )
-    })?;
-    let state: SettingStateFile = serde_json::from_str(&raw).map_err(|e| {
-        format!(
-            "failed to parse state file '{}': {e}",
-            state_file.display()
-        )
-    })?;
+    let raw = fs::read_to_string(state_file)
+        .map_err(|e| format!("failed to read state file '{}': {e}", state_file.display()))?;
+    let state: SettingStateFile = serde_json::from_str(&raw)
+        .map_err(|e| format!("failed to parse state file '{}': {e}", state_file.display()))?;
 
     let transport = match hidpp::open_long_collection(state.device.vid, state.device.pid) {
         Ok((_info, transport)) => transport,
@@ -793,10 +792,7 @@ fn cmd_hidpp_restore(state_file: &Path, timeout_ms: i32, json: bool) -> Result<(
         }
         "rate" => {
             let ms = u8::try_from(state.original).map_err(|_| {
-                format!(
-                    "invalid saved report rate {} in state file",
-                    state.original
-                )
+                format!("invalid saved report rate {} in state file", state.original)
             })?;
             client
                 .set_report_rate(state.index, ms)
@@ -826,12 +822,7 @@ fn cmd_hidpp_restore(state_file: &Path, timeout_ms: i32, json: bool) -> Result<(
     } else {
         println!(
             "Restored {} on {:04x}:{:04x} index 0x{:02x}: target={}, read_back={}",
-            out.setting,
-            out.device.vid,
-            out.device.pid,
-            out.index,
-            out.restored_to,
-            out.read_back
+            out.setting, out.device.vid, out.device.pid, out.index, out.restored_to, out.read_back
         );
     }
 
@@ -948,17 +939,26 @@ mod tests {
     fn parses_all_cli_subcommands() {
         assert!(Cli::try_parse_from(["sbprobe", "list"]).is_ok());
         assert!(Cli::try_parse_from(["sbprobe", "list", "--json"]).is_ok());
-        assert!(Cli::try_parse_from(["sbprobe", "reach", "--vid", "0x046d", "--pid", "0xc547"]).is_ok());
-        assert!(Cli::try_parse_from(["sbprobe", "hidpp", "ping", "--vid", "0x046d", "--pid", "0xc547"]).is_ok());
+        assert!(
+            Cli::try_parse_from(["sbprobe", "reach", "--vid", "0x046d", "--pid", "0xc547"]).is_ok()
+        );
         assert!(
             Cli::try_parse_from([
-                "sbprobe", "hidpp", "features", "--vid", "0x046d", "--pid", "0xc547", "--index", "1"
+                "sbprobe", "hidpp", "ping", "--vid", "0x046d", "--pid", "0xc547"
             ])
             .is_ok()
         );
         assert!(
             Cli::try_parse_from([
-                "sbprobe", "hidpp", "dpi", "get", "--vid", "0x046d", "--pid", "0xc547", "--index", "1"
+                "sbprobe", "hidpp", "features", "--vid", "0x046d", "--pid", "0xc547", "--index",
+                "1"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "sbprobe", "hidpp", "dpi", "get", "--vid", "0x046d", "--pid", "0xc547", "--index",
+                "1"
             ])
             .is_ok()
         );
@@ -984,7 +984,8 @@ mod tests {
         );
         assert!(
             Cli::try_parse_from([
-                "sbprobe", "hidpp", "rate", "get", "--vid", "0x046d", "--pid", "0xc547", "--index", "1"
+                "sbprobe", "hidpp", "rate", "get", "--vid", "0x046d", "--pid", "0xc547", "--index",
+                "1"
             ])
             .is_ok()
         );
@@ -1007,7 +1008,8 @@ mod tests {
             .is_ok()
         );
         assert!(
-            Cli::try_parse_from(["sbprobe", "hidpp", "restore", "--state-file", "dpi.json"]).is_ok()
+            Cli::try_parse_from(["sbprobe", "hidpp", "restore", "--state-file", "dpi.json"])
+                .is_ok()
         );
     }
 

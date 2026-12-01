@@ -620,7 +620,7 @@ impl DpiList {
         self.entries.iter().any(|entry| match *entry {
             DpiEntry::Value { dpi: v } => v == dpi,
             DpiEntry::Range { min, max, step } => {
-                step > 0 && dpi >= min && dpi <= max && (dpi - min) % step == 0
+                step > 0 && dpi >= min && dpi <= max && (dpi - min).is_multiple_of(step)
             }
         })
     }
@@ -657,8 +657,8 @@ pub struct SensorDpi {
 /// value in increments of `step`.
 pub fn decode_dpi_list(params: &[u8]) -> Result<DpiList, HidppError> {
     let mut words = Vec::with_capacity(params.len() / 2);
-    for chunk in params.chunks_exact(2) {
-        let word = u16::from_be_bytes([chunk[0], chunk[1]]);
+    for chunk in params.as_chunks::<2>().0 {
+        let word = u16::from_be_bytes(*chunk);
         if word == 0 {
             break;
         }
@@ -865,11 +865,7 @@ impl<T: Transport> Client<T> {
     /// Resolve a HID++ 2.0 feature ID to its runtime feature index via `IRoot` function 0.
     ///
     /// Returns `Ok(None)` when the device reports index `0` (unsupported).
-    pub fn get_feature(
-        &self,
-        device_index: u8,
-        feature_id: u16,
-    ) -> Result<Option<u8>, HidppError> {
+    pub fn get_feature(&self, device_index: u8, feature_id: u16) -> Result<Option<u8>, HidppError> {
         let [hi, lo] = feature_id.to_be_bytes();
         let reply = self.request(device_index, 0x00, 0, &[hi, lo, 0x00])?;
         if reply.params.is_empty() {
@@ -933,14 +929,11 @@ impl<T: Transport> Client<T> {
     }
 
     /// Query the advertised DPI values/ranges for `sensor_index` (`0x2201` function 1).
-    pub fn get_dpi_list(
-        &self,
-        device_index: u8,
-        sensor_index: u8,
-    ) -> Result<DpiList, HidppError> {
+    pub fn get_dpi_list(&self, device_index: u8, sensor_index: u8) -> Result<DpiList, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
         let reply = self.request(device_index, feat_idx, 1, &[sensor_index])?;
-        decode_dpi_list(&reply.params)
+        // params[0] echoes the sensor index; the DPI list starts at params[1].
+        decode_dpi_list(reply.params.get(1..).unwrap_or_default())
     }
 
     /// Read the current (and default, if reported) DPI for `sensor_index` (`0x2201` function 2).
@@ -966,12 +959,7 @@ impl<T: Transport> Client<T> {
     }
 
     /// Set the active DPI for `sensor_index` (`0x2201` function 3).
-    pub fn set_dpi(
-        &self,
-        device_index: u8,
-        sensor_index: u8,
-        dpi: u16,
-    ) -> Result<(), HidppError> {
+    pub fn set_dpi(&self, device_index: u8, sensor_index: u8, dpi: u16) -> Result<(), HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
         let [hi, lo] = dpi.to_be_bytes();
         let _ = self.request(device_index, feat_idx, 3, &[sensor_index, hi, lo])?;
@@ -1111,7 +1099,15 @@ mod tests {
             })
         );
 
-        let err10 = [REPORT_ID_SHORT, 0x04, HIDPP10_ERROR_TAG, 0x00, 0x1B, 0x09, 0x00];
+        let err10 = [
+            REPORT_ID_SHORT,
+            0x04,
+            HIDPP10_ERROR_TAG,
+            0x00,
+            0x1B,
+            0x09,
+            0x00,
+        ];
         assert_eq!(
             decode(&err10).unwrap(),
             DecodedPacket::Hidpp10Error(Hidpp10ErrorReply {
@@ -1121,6 +1117,36 @@ mod tests {
                 code: Hidpp10ErrorCode::UnknownDevice,
             })
         );
+    }
+
+    #[test]
+    fn dpi_list_skips_the_sensor_index_byte() {
+        // Captured shape from a LIGHTSPEED mouse: IRoot says 0x2201 is at index 0x07, then
+        // getSensorDpiList replies [sensor 0, 100, 0xE000|50, 25600, end].
+        let root_reply = encode_long(0x01, 0x00, 0, SW_ID, &[0x07, 0x00, 0x02])
+            .unwrap()
+            .to_vec();
+        let list_reply = encode_long(
+            0x01,
+            0x07,
+            1,
+            SW_ID,
+            &[0x00, 0x00, 0x64, 0xE0, 0x32, 0x64, 0x00, 0x00, 0x00],
+        )
+        .unwrap()
+        .to_vec();
+        let client = Client::new(FakeTransport::with_reads(vec![root_reply, list_reply]));
+
+        let list = client.get_dpi_list(0x01, 0).unwrap();
+        assert_eq!(
+            list.entries,
+            vec![DpiEntry::Range {
+                min: 100,
+                max: 25600,
+                step: 50
+            }]
+        );
+        assert!(list.contains(1600));
     }
 
     #[test]
@@ -1171,10 +1197,26 @@ mod tests {
     #[test]
     fn ping_handles_v2_v1_unknown_and_timeout() {
         let ok_reply = encode_long(1, 0, 1, SW_ID, &[4, 5, 0xAA]).unwrap().to_vec();
-        let unknown_dev = [REPORT_ID_SHORT, 2, HIDPP10_ERROR_TAG, 0, (1 << 4) | SW_ID, 0x09, 0]
-            .to_vec();
-        let v1_reply = [REPORT_ID_SHORT, 3, HIDPP10_ERROR_TAG, 0, (1 << 4) | SW_ID, 0x02, 0]
-            .to_vec();
+        let unknown_dev = [
+            REPORT_ID_SHORT,
+            2,
+            HIDPP10_ERROR_TAG,
+            0,
+            (1 << 4) | SW_ID,
+            0x09,
+            0,
+        ]
+        .to_vec();
+        let v1_reply = [
+            REPORT_ID_SHORT,
+            3,
+            HIDPP10_ERROR_TAG,
+            0,
+            (1 << 4) | SW_ID,
+            0x02,
+            0,
+        ]
+        .to_vec();
 
         let transport = FakeTransport::with_reads(vec![ok_reply, unknown_dev, v1_reply]);
         let client = Client::new(transport);
@@ -1196,13 +1238,19 @@ mod tests {
     fn list_features_enumerates_feature_set() {
         let reads = vec![
             // get_feature(IFeatureSet) -> index 1
-            encode_long(1, 0, 0, SW_ID, &[0x01, 0x00, 0x01]).unwrap().to_vec(),
+            encode_long(1, 0, 0, SW_ID, &[0x01, 0x00, 0x01])
+                .unwrap()
+                .to_vec(),
             // IFeatureSet::getCount -> 2 features after IRoot
             encode_long(1, 1, 0, SW_ID, &[0x02]).unwrap().to_vec(),
             // index 1 -> IFeatureSet (0x0001)
-            encode_long(1, 1, 1, SW_ID, &[0x00, 0x01, 0x00, 0x01]).unwrap().to_vec(),
+            encode_long(1, 1, 1, SW_ID, &[0x00, 0x01, 0x00, 0x01])
+                .unwrap()
+                .to_vec(),
             // index 2 -> AdjustableDPI (0x2201)
-            encode_long(1, 1, 1, SW_ID, &[0x22, 0x01, 0x00, 0x02]).unwrap().to_vec(),
+            encode_long(1, 1, 1, SW_ID, &[0x22, 0x01, 0x00, 0x02])
+                .unwrap()
+                .to_vec(),
         ];
         let client = Client::new(FakeTransport::with_reads(reads));
         let features = client.list_features(1).unwrap();

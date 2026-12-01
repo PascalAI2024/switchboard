@@ -118,15 +118,14 @@ pub fn parse(raw: &[u8]) -> Result<Vec<ReportSummary>, CoreError> {
                         0x9 => ReportKind::Output,
                         _ => ReportKind::Feature,
                     };
-                    let item_bits =
-                        state
-                            .report_size
-                            .checked_mul(state.report_count)
-                            .ok_or_else(|| {
-                                CoreError::Descriptor(
-                                    "report bit length overflow (size * count)".to_owned(),
-                                )
-                            })?;
+                    let item_bits = state
+                        .report_size
+                        .checked_mul(state.report_count)
+                        .ok_or_else(|| {
+                            CoreError::Descriptor(
+                                "report bit length overflow (size * count)".to_owned(),
+                            )
+                        })?;
                     let usage_page = top_level_usage_page.unwrap_or(state.usage_page);
                     let entry = reports
                         .entry((state.report_id, kind))

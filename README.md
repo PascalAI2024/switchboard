@@ -2,8 +2,10 @@
 
 An open hub for Windows device settings: one app instead of a dozen vendor utilities.
 
-**Status: research phase, as of 2026-11-05.** This repo holds the research, architecture proposal, and
-build plan. There is no application yet. "Switchboard" is a working codename.
+**Status: P0 (scaffold and feasibility spikes), as of 2026-12-01.** The Tauri app lists
+connected HID devices, and `sbprobe` reads and reversibly writes a setting on a real Logitech
+mouse; see [docs/REACHABILITY.md](docs/REACHABILITY.md). There is no device configuration UI
+yet; that is P1 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
 
 A typical Windows gaming or workstation PC accumulates a dozen vendor apps. Each has its
 own resident service, tray icon, and auto-updater. Together they do four basic jobs:

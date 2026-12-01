@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Switchboard HID and HID++ hardware probe CLI"
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
