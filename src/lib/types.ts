@@ -56,3 +56,53 @@ export interface ModuleDiagnostic {
   path: string;
   message: string;
 }
+
+export interface MonitorView {
+  id: string;
+  name: string;
+  manufacturer: string;
+  productCode: number;
+  primary: boolean;
+  ddc: boolean;
+}
+
+export interface VcpValue {
+  current: number;
+  max: number;
+}
+
+export interface InputOptionView {
+  value: number;
+  label: string;
+}
+
+export interface MonitorState {
+  brightness: VcpValue | null;
+  contrast: VcpValue | null;
+  input: VcpValue | null;
+  inputOptions: InputOptionView[];
+}
+
+export interface MonitorSetResult {
+  id: string;
+  name: string;
+  current: number;
+  max: number;
+}
+
+export interface SkippedMonitor {
+  id: string;
+  name: string;
+  error: string;
+}
+
+export interface SetAllMonitorsResult {
+  results: MonitorSetResult[];
+  skipped: SkippedMonitor[];
+}
+
+export interface ResidentStatus {
+  installed: boolean;
+  running: boolean;
+  autostart: boolean;
+}

@@ -1,6 +1,7 @@
 //! Switchboard core library: HID enumeration, report descriptor parsing,
 //! read-only interface reachability probing, and Logitech HID++ 2.0 support.
 
+pub mod ddc;
 pub mod descriptor;
 pub mod hid;
 pub mod hidpp;
@@ -29,6 +30,14 @@ pub enum CoreError {
     /// Error speaking Logitech HID++ protocol.
     #[error("HID++ error: {0}")]
     Hidpp(#[from] hidpp::HidppError),
+
+    /// Error speaking DDC/CI or identifying monitors via EDID.
+    #[error("DDC/CI error: {0}")]
+    Ddc(#[from] ddc::DdcError),
+
+    /// Operation is not supported on this platform.
+    #[error("unsupported on this platform: {0}")]
+    Unsupported(String),
 
     /// Standard I/O error.
     #[error("I/O error: {0}")]
