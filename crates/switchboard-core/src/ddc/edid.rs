@@ -47,7 +47,9 @@ pub fn parse_edid(raw: &[u8]) -> Result<EdidInfo, DdcError> {
     let block = &raw[..EDID_BASE_BLOCK_LEN];
 
     if block[..8] != EDID_HEADER {
-        return Err(DdcError::InvalidEdid("invalid EDID magic header".to_owned()));
+        return Err(DdcError::InvalidEdid(
+            "invalid EDID magic header".to_owned(),
+        ));
     }
 
     let checksum = block.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));

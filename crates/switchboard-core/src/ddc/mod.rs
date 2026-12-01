@@ -267,7 +267,8 @@ mod tests {
 
     #[test]
     fn parses_device_interface_path_and_registry_subkey() {
-        let path = r"\\?\DISPLAY#GSM778B#5&1234abcd&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+        let path =
+            r"\\?\DISPLAY#GSM778B#5&1234abcd&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
         let parsed = parse_display_device_interface(path).expect("valid interface path");
         assert_eq!(parsed.hwid, "GSM778B");
         assert_eq!(parsed.instance, "5&1234abcd&0&UID4352");
