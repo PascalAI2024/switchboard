@@ -7,17 +7,23 @@
 # canary phrase, deletes the raw files and prints the checks. See tools/capture/README.md.
 [CmdletBinding()]
 param(
-    # Process name (for example lghub_agent) or PID. Exactly one process must match.
+    # Process name or PID; only lghub_agent, OemDrv and sbprobe are accepted. Exactly one
+    # process must match.
     [Parameter(Mandatory)] [string]$Process,
+    # Optional, with a name: wait up to this long for the process to start (polled every 500 ms,
+    # nothing attached before it exists). Exit 4 if it does not start or the stop file appears.
+    [ValidateRange(0, 900)] [int]$WaitSeconds = 0,
     [Parameter(Mandatory)] [ValidatePattern('^[a-z0-9-]+$')] [string]$Label,
     [string[]]$Devices = @('046d:c547', '3554:fa09'),
     [ValidateRange(5, 1800)] [int]$MaxSeconds = 300,
     # Optional: the run ends when this file exists.
     [string]$StopFile = '',
-    # Optional ground-truth labels: sbprobe module watch on these capabilities; the run ends 3 s
-    # after every capability has changed and is back at its initial value.
+    # Optional ground-truth labels: sbprobe module watch on these capabilities.
     [string]$WatchModule = '',
     [string[]]$WatchCaps = @(),
+    # With -WatchModule: also end the run 3 s after every watched capability has changed and is
+    # back at its initial value.
+    [switch]$StopWhenRestored,
     # Phrase searched for in every raw file before deletion. Any hit fails the run.
     [string]$Canary = 'zebra quartz 4791',
     # Keep cdb's own output (after attach) in cdb.log until the end of the run, for debugging.
@@ -73,9 +79,16 @@ public static bool IsX86(int pid) {
     try { bool w; if (!IsWow64Process(p, out w)) throw new System.ComponentModel.Win32Exception(); return w; }
     finally { CloseHandle(p); }
 }
+[DllImport("kernel32.dll", SetLastError=true)] static extern bool CheckRemoteDebuggerPresent(IntPtr h, out bool present);
+// Breaks into the target only while a debugger is attached to it. Without one, the int3 that
+// DebugBreakProcess raises is unhandled and ends the process.
 public static bool BreakIn(int pid) {
     IntPtr p = OpenProcess(0x1F0FFF, false, pid); if (p == IntPtr.Zero) return false;
-    try { return DebugBreakProcess(p); } finally { CloseHandle(p); }
+    try {
+        bool debugged;
+        if (!CheckRemoteDebuggerPresent(p, out debugged) || !debugged) return false;
+        return DebugBreakProcess(p);
+    } finally { CloseHandle(p); }
 }
 '@
 
@@ -184,10 +197,25 @@ function Get-TargetCollections([string[]]$Wanted) {
     }
 }
 
-# --- Target checks: one process, this user, medium integrity -------------------------------
-$procs = @(if ($Process -match '^\d+$') { Get-Process -Id ([int]$Process) } else { Get-Process -Name ($Process -replace '\.exe$', '') -ErrorAction SilentlyContinue })
+# --- Target checks: approved app, one process, this user, medium integrity -----------------
+$allowed = @('lghub_agent', 'OemDrv', 'sbprobe')
+$byPid = $Process -match '^\d+$'
+$name = $Process -replace '\.exe$', ''
+if (-not $byPid -and $name -notin $allowed) { throw "'$name' is not an approved target ($($allowed -join ', ')). Stopping." }
+$procs = @(if ($byPid) { Get-Process -Id ([int]$Process) } else { Get-Process -Name $name -ErrorAction SilentlyContinue })
+if (-not $byPid -and $procs.Count -eq 0 -and $WaitSeconds -gt 0) {
+    $waited = [Diagnostics.Stopwatch]::StartNew()
+    while ($procs.Count -eq 0 -and $waited.Elapsed.TotalSeconds -lt $WaitSeconds) {
+        if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
+        Start-Sleep -Milliseconds 500
+        $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    }
+    if ($procs.Count -eq 0) { Write-Host "NOT STARTED $name did not start within $([int]$waited.Elapsed.TotalSeconds) s; nothing attached"; exit 4 }
+    Write-Host "WAITED $name started after $([math]::Round($waited.Elapsed.TotalSeconds, 1)) s"
+}
 if ($procs.Count -ne 1) { throw "Expected exactly one '$Process' process, found $($procs.Count)." }
 $target = $procs[0]
+if ($target.ProcessName -notin $allowed) { throw "'$($target.ProcessName)' is not an approved target ($($allowed -join ', ')). Stopping." }
 $owner = Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$($target.Id)") -MethodName GetOwner
 if ($owner.User -ne $env:USERNAME) { throw "$($target.ProcessName) runs as '$($owner.User)', not '$env:USERNAME'. Stopping." }
 $integrity = [Switchboard.AppCaptureNative]::Integrity($target.Id)
@@ -264,7 +292,9 @@ function Read-CdbOutput([int]$WaitMs) {
 function Invoke-Detach {
     # Break in, print the counts, clear breakpoints, detach. Never kills cdb or the target.
     for ($attempt = 1; $attempt -le 2 -and -not $S.Proc.HasExited; $attempt++) {
-        if (-not $target.HasExited) { $null = [Switchboard.AppCaptureNative]::BreakIn($target.Id) }
+        if (-not $target.HasExited -and -not [Switchboard.AppCaptureNative]::BreakIn($target.Id)) {
+            Write-Host "DETACH no break-in (attempt $attempt): no debugger attached to the target"
+        }
         try {
             $S.Proc.StandardInput.WriteLine('dx -r0 @$scriptContents.summary()')
             $S.Proc.StandardInput.WriteLine('bc *')
@@ -323,7 +353,7 @@ try {
             $done = $initial.Count -gt 0 -and @($initial.Keys | Where-Object { -not $changed.ContainsKey($_) -or $current[$_] -ne $initial[$_] }).Count -eq 0
             if ($done -and -not $restoredAt) { $restoredAt = [DateTime]::UtcNow }
             if (-not $done) { $restoredAt = $null }
-            if ($restoredAt -and ([DateTime]::UtcNow - $restoredAt).TotalSeconds -ge 3) { $stopReason = 'restored'; break }
+            if ($StopWhenRestored -and $restoredAt -and ([DateTime]::UtcNow - $restoredAt).TotalSeconds -ge 3) { $stopReason = 'restored'; break }
         }
     }
 } catch {

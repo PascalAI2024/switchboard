@@ -15,8 +15,9 @@ records the calls inside the app instead.
 | `app-capture-lib.ps1` | Parser and canary scanner (pure functions over text) |
 | `test-app-capture.ps1` | Tests for the parser and the scanner, on synthetic files; run in CI |
 
-Nothing is installed, downloaded or injected, and no driver is loaded. The wrapper refuses a
-target that runs as another user or above medium integrity, so there is no UAC prompt.
+Nothing is installed, downloaded or injected, and no driver is loaded. The wrapper accepts only
+the approved targets (`lghub_agent`, `OemDrv`, and our own `sbprobe` for dry runs) and refuses
+one that runs as another user or above medium integrity, so there is no UAC prompt.
 
 ## What it records
 
@@ -48,7 +49,9 @@ Raw output lives in `.evidence/app-capture/<run>/` (gitignored) only while the w
 At the end it always:
 
 1. detaches with `qd` after a break-in (never a kill: a killed debugger would leave breakpoints in
-   the app). If cdb does not exit, it says so and exits 3;
+   the app). It breaks in only while a debugger is attached to the target: without one, the
+   break-in would crash the app. If cdb does not exit, it says so, leaves it attached and
+   exits 3;
 2. parses the raw lines to `.evidence/captures/<run>.app-capture.json` (format
    `switchboard-app-capture/0`: calls on target collections plus `module watch` labels);
 3. scans every raw file and the parsed file for the canary phrase (text, ASCII and UTF-16 bytes,
@@ -59,11 +62,15 @@ At the end it always:
 ## Running it
 
 ```powershell
-pwsh -File tools/capture/app-capture.ps1 -Process OemDrv -Label gk330-lighting -MaxSeconds 180
-pwsh -File tools/capture/app-capture.ps1 -Process lghub_agent -Label ghub-dpi-rate `
-  -WatchModule modules/logitech/lightspeed-hidpp-mouse.json -WatchCaps dpi,polling_rate
+pwsh -File tools/capture/app-capture.ps1 -Process OemDrv -WaitSeconds 600 -Label gk330-lighting `
+  -MaxSeconds 900 -StopFile $env:TEMP\gk330.stop
+pwsh -File tools/capture/app-capture.ps1 -Process lghub_agent -Label ghub-dpi-rate -MaxSeconds 900 `
+  -StopFile $env:TEMP\ghub.stop -WatchModule modules/logitech/lightspeed-hidpp-mouse.json -WatchCaps dpi,polling_rate
 ```
 
-With `-WatchModule`, the run ends 3 s after every watched capability has changed and returned
-to its initial value. `-Diagnostic` keeps cdb's own output until the end of the run and prints
-flagged lines: use it only on our own processes.
+Stop a run by creating its stop file, never with Ctrl+C or by closing the window: those skip
+the detach. `-WaitSeconds` waits for an app that is not open yet and attaches once it starts.
+`-WatchModule` records the watched capabilities' values next to the calls, so each write lines up
+with a setting change; `-StopWhenRestored` also ends the run 3 s after every watched capability
+has changed and is back at its initial value. `-Diagnostic` keeps cdb's own output until the end
+of the run and prints flagged lines: use it only on our own processes.
