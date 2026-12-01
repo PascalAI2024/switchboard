@@ -96,3 +96,25 @@ captures. The contributor's job collapses to following prompts on screen. Detail
 
 MIT, see [LICENSE](LICENSE). Revisit before external module contributions arrive
 ([ADR-005](docs/DECISIONS.md)).
+
+## Development
+
+Prerequisites (Windows):
+
+- Rust stable (`x86_64-pc-windows-msvc` via [rustup](https://rustup.rs/), with the `clippy` and `rustfmt` components)
+- [Bun](https://bun.sh/)
+- Microsoft Edge WebView2 runtime (ships with Windows 11)
+
+Install dependencies and launch the desktop app in dev mode:
+
+```bash
+bun install
+bun run tauri dev
+```
+
+Run checks and tests:
+
+```bash
+bun run check
+cargo test --workspace
+```

@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "endOfLine": "lf",
+  "ignorePatterns": [
+    "dist",
+    "crates",
+    "src-tauri",
+    "docs",
+    "PLAN.md",
+    "README.md",
+    "bun.lock",
+    "Cargo.lock",
+    ".evidence"
+  ]
+}
