@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listHidDevices } from "./lib/api";
 import type { HidDeviceInfo } from "./lib/types";
 import "./App.css";
@@ -98,45 +98,41 @@ function App() {
   const [devices, setDevices] = useState<HidDeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const requestIdRef = useRef(0);
-
-  const refresh = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const result = await listHidDevices();
-      if (requestId === requestIdRef.current) {
-        setDevices(result);
-      }
-    } catch (err) {
-      if (requestId === requestIdRef.current) {
-        setError(formatError(err));
-      }
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false);
-      }
-    }
-  }, []);
+  // Bumping reloadKey re-runs the effect; the cleanup drops replies from superseded loads.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    void refresh();
+    let stale = false;
+    listHidDevices()
+      .then((result) => {
+        if (!stale) setDevices(result);
+      })
+      .catch((err: unknown) => {
+        if (!stale) setError(formatError(err));
+      })
+      .finally(() => {
+        if (!stale) setLoading(false);
+      });
     return () => {
-      requestIdRef.current += 1;
+      stale = true;
     };
-  }, [refresh]);
+  }, [reloadKey]);
 
   const groups = useMemo(() => groupDevices(devices), [devices]);
 
   function handleRefresh() {
-    void refresh();
+    setLoading(true);
+    setError(null);
+    setReloadKey((key) => key + 1);
   }
 
   function renderBody() {
     if (loading) {
-      return <p className="status" role="status">Loading HID devices...</p>;
+      return (
+        <p className="status" role="status">
+          Loading HID devices...
+        </p>
+      );
     }
 
     if (error !== null) {
