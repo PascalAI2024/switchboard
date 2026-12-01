@@ -58,5 +58,11 @@ jobs:
       - name: Module schema and capture replay
         run: cargo test -p switchboard-core --test modules --locked
 
+      - name: App capture parser and canary
+        shell: pwsh
+        run: |
+          node --check tools/capture/app-capture.js
+          ./tools/capture/test-app-capture.ps1
+
       - name: Cargo test
         run: cargo test --workspace --locked
