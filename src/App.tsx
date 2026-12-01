@@ -1,21 +1,32 @@
-import { useEffect, useState } from "react";
-import { listDevices, listDiagnostics } from "./lib/api";
+import { useEffect, useRef, useState } from "react";
+import { listDevices, listDiagnostics, listMonitors } from "./lib/api";
 import { formatError, formatVidPid } from "./lib/capabilities";
-import type { DeviceView, ModuleDiagnostic } from "./lib/types";
+import { formatAllMonitorsCount, formatMonitorRailMeta } from "./lib/monitors";
+import type { DeviceView, ModuleDiagnostic, MonitorView } from "./lib/types";
+import { AllMonitorsPane } from "./components/AllMonitorsPane";
 import { DevicePane } from "./components/DevicePane";
+import { MonitorPane } from "./components/MonitorPane";
 import { RawHidView } from "./components/RawHidView";
 import "./App.css";
 
-type ActiveView = "device" | "raw-hid";
+type ActiveView = "all-monitors" | "monitor" | "device" | "raw-hid";
 
 function App() {
+  const [monitors, setMonitors] = useState<MonitorView[]>([]);
+  const [loadingMonitors, setLoadingMonitors] = useState(true);
+  const [monitorsError, setMonitorsError] = useState<string | null>(null);
+  const [selectedMonitorId, setSelectedMonitorId] = useState<string | null>(null);
+  const [monitorReloadKey, setMonitorReloadKey] = useState(0);
+
   const [devices, setDevices] = useState<DeviceView[]>([]);
   const [diagnostics, setDiagnostics] = useState<ModuleDiagnostic[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(true);
   const [devicesError, setDevicesError] = useState<string | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<ActiveView>("device");
-  const [reloadKey, setReloadKey] = useState(0);
+  const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null);
+  const [deviceReloadKey, setDeviceReloadKey] = useState(0);
+
+  const [activeView, setActiveView] = useState<ActiveView>("all-monitors");
+  const userSelectedRef = useRef(false);
 
   useEffect(() => {
     let stale = false;
@@ -35,13 +46,47 @@ function App() {
 
   useEffect(() => {
     let stale = false;
+    listMonitors()
+      .then((found) => {
+        if (stale) {
+          return;
+        }
+        setMonitors(found);
+        setSelectedMonitorId((prev) => {
+          if (prev && found.some((item) => item.id === prev)) {
+            return prev;
+          }
+          return found[0]?.id ?? null;
+        });
+        if (!userSelectedRef.current && found.length === 1) {
+          setActiveView("monitor");
+        }
+      })
+      .catch((err: unknown) => {
+        if (!stale) {
+          setMonitorsError(formatError(err));
+        }
+      })
+      .finally(() => {
+        if (!stale) {
+          setLoadingMonitors(false);
+        }
+      });
+
+    return () => {
+      stale = true;
+    };
+  }, [monitorReloadKey]);
+
+  useEffect(() => {
+    let stale = false;
     listDevices()
       .then((matched) => {
         if (stale) {
           return;
         }
         setDevices(matched);
-        setSelectedKey((prev) => {
+        setSelectedDeviceKey((prev) => {
           if (prev && matched.some((item) => item.key === prev)) {
             return prev;
           }
@@ -62,24 +107,71 @@ function App() {
     return () => {
       stale = true;
     };
-  }, [reloadKey]);
+  }, [deviceReloadKey]);
 
-  const selectedDevice = devices.find((item) => item.key === selectedKey) ?? null;
+  const selectedMonitor = monitors.find((item) => item.id === selectedMonitorId) ?? null;
+  const selectedDevice = devices.find((item) => item.key === selectedDeviceKey) ?? null;
+  const allMonitorsKey = monitors.map((item) => `${item.id}:${item.ddc ? 1 : 0}`).join("|");
+
+  function handleRefreshMonitors() {
+    setLoadingMonitors(true);
+    setMonitorsError(null);
+    setMonitorReloadKey((key) => key + 1);
+  }
 
   function handleRefreshDevices() {
     setLoadingDevices(true);
     setDevicesError(null);
-    setReloadKey((key) => key + 1);
+    setDeviceReloadKey((key) => key + 1);
+  }
+
+  function handleSelectAllMonitors() {
+    userSelectedRef.current = true;
+    setActiveView("all-monitors");
+  }
+
+  function handleSelectMonitor(id: string) {
+    userSelectedRef.current = true;
+    setSelectedMonitorId(id);
+    setActiveView("monitor");
   }
 
   function handleSelectDevice(key: string) {
-    setSelectedKey(key);
+    userSelectedRef.current = true;
+    setSelectedDeviceKey(key);
     setActiveView("device");
+  }
+
+  function handleSelectRawHid() {
+    userSelectedRef.current = true;
+    setActiveView("raw-hid");
   }
 
   function renderRightPane() {
     if (activeView === "raw-hid") {
       return <RawHidView diagnostics={diagnostics} />;
+    }
+
+    if (activeView === "all-monitors") {
+      if (loadingMonitors && monitors.length === 0) {
+        return (
+          <div className="empty-state" role="status">
+            <p className="empty-title">Scanning attached monitors…</p>
+          </div>
+        );
+      }
+      return (
+        <AllMonitorsPane key={allMonitorsKey} monitors={monitors} monitorsError={monitorsError} />
+      );
+    }
+
+    if (activeView === "monitor") {
+      if (selectedMonitor !== null) {
+        return <MonitorPane key={selectedMonitor.id} monitor={selectedMonitor} />;
+      }
+      return (
+        <AllMonitorsPane key={allMonitorsKey} monitors={monitors} monitorsError={monitorsError} />
+      );
     }
 
     if (loadingDevices && devices.length === 0) {
@@ -99,7 +191,7 @@ function App() {
             <button type="button" className="btn" onClick={handleRefreshDevices}>
               Retry
             </button>
-            <button type="button" className="link-btn" onClick={() => setActiveView("raw-hid")}>
+            <button type="button" className="link-btn" onClick={handleSelectRawHid}>
               Open Raw HID
             </button>
           </div>
@@ -114,7 +206,7 @@ function App() {
           <p className="empty-title">No supported devices connected</p>
           <p className="empty-detail">
             Inspect attached USB and HID interfaces in{" "}
-            <button type="button" className="link-btn" onClick={() => setActiveView("raw-hid")}>
+            <button type="button" className="link-btn" onClick={handleSelectRawHid}>
               Raw HID
             </button>
             .
@@ -138,7 +230,64 @@ function App() {
     <div className="shell">
       <aside className="rail" aria-label="Navigation">
         <div className="rail-body">
-          <div className="rail-monitors-slot" data-slot="monitors" />
+          <section className="rail-section" aria-labelledby="rail-monitors-heading">
+            <div className="rail-section-header">
+              <h2 id="rail-monitors-heading" className="section-label">
+                Monitors
+              </h2>
+              <button
+                type="button"
+                className="rail-action"
+                onClick={handleRefreshMonitors}
+                disabled={loadingMonitors}
+              >
+                {loadingMonitors ? "…" : "Refresh"}
+              </button>
+            </div>
+            <ul className="rail-list">
+              <li>
+                <button
+                  type="button"
+                  className={
+                    activeView === "all-monitors" ? "rail-item rail-item-active" : "rail-item"
+                  }
+                  aria-current={activeView === "all-monitors" ? "page" : undefined}
+                  onClick={handleSelectAllMonitors}
+                >
+                  <span className="rail-item-name">All monitors</span>
+                  <span className="rail-item-meta mono">
+                    {loadingMonitors && monitors.length === 0
+                      ? "Scanning…"
+                      : formatAllMonitorsCount(monitors)}
+                  </span>
+                </button>
+              </li>
+              {monitors.map((monitor) => {
+                const active = activeView === "monitor" && monitor.id === selectedMonitorId;
+                return (
+                  <li key={monitor.id}>
+                    <button
+                      type="button"
+                      className={active ? "rail-item rail-item-active" : "rail-item"}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => handleSelectMonitor(monitor.id)}
+                    >
+                      <span className="rail-item-name" title={monitor.name}>
+                        {monitor.name}
+                      </span>
+                      <span className="rail-item-meta mono">{formatMonitorRailMeta(monitor)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {monitorsError !== null ? (
+              <p className="rail-note danger-text" role="alert">
+                {monitorsError}
+              </p>
+            ) : null}
+          </section>
+
           <section className="rail-section" aria-labelledby="rail-devices-heading">
             <div className="rail-section-header">
               <h2 id="rail-devices-heading" className="section-label">
@@ -156,7 +305,7 @@ function App() {
             {devices.length > 0 ? (
               <ul className="rail-list">
                 {devices.map((device) => {
-                  const active = activeView === "device" && device.key === selectedKey;
+                  const active = activeView === "device" && device.key === selectedDeviceKey;
                   return (
                     <li key={device.key}>
                       <button
@@ -187,7 +336,7 @@ function App() {
               activeView === "raw-hid" ? "rail-footer-link rail-item-active" : "rail-footer-link"
             }
             aria-current={activeView === "raw-hid" ? "page" : undefined}
-            onClick={() => setActiveView("raw-hid")}
+            onClick={handleSelectRawHid}
           >
             <span>Raw HID</span>
             {issueCount > 0 ? (

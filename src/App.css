@@ -97,12 +97,20 @@ body {
   padding: 12px 0;
 }
 
-.rail-monitors-slot {
-  display: block;
-}
-
 .rail-section {
   padding: 0;
+}
+
+.rail-section + .rail-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.rail-note {
+  margin: 6px 16px 0;
+  font-size: 12px;
+  word-break: break-word;
 }
 
 .rail-section-header {
@@ -270,6 +278,16 @@ body {
   cursor: default;
 }
 
+.btn-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background-color: var(--bg);
+}
+
 .link-btn {
   border: 0;
   padding: 0;
@@ -362,6 +380,66 @@ body {
   font-size: 12px;
   color: var(--danger);
   word-break: break-word;
+}
+
+.skipped-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.confirm-inline {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pane-section {
+  margin-top: 28px;
+}
+
+.pane-section-heading {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.resident-status-text {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.hotkey-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hotkey-item {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.hotkey-keys {
+  min-width: 170px;
+  color: var(--text);
 }
 
 /* Range control */
