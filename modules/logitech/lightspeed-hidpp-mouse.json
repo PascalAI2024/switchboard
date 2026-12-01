@@ -1,0 +1,94 @@
+{
+  "$schema": "https://raw.githubusercontent.com/PascalAI2024/switchboard/main/schema/module.v0.json",
+  "schema_version": 0,
+  "id": "logitech-lightspeed-hidpp-mouse",
+  "name": "Logitech LIGHTSPEED mouse (HID++ 2.0, via receiver)",
+  "match": {
+    "vendor_id": "0x046D",
+    "product_id": "0xC547",
+    "usage_page": "0xFF00",
+    "usage": "0x0002"
+  },
+  "transport": {
+    "send": "output",
+    "receive": "input",
+    "report_length": 20,
+    "timeout_ms": 1000,
+    "error": "11 {device_index:u8} FF"
+  },
+  "constants": {
+    "device_index": 1
+  },
+  "session": [
+    {
+      "id": "dpi_feature",
+      "send": "11 {device_index:u8} 00 0B 22 01",
+      "expect": "11 {device_index:u8} 00 0B",
+      "capture": {
+        "offset": 4,
+        "type": "u8"
+      }
+    },
+    {
+      "id": "rate_feature",
+      "send": "11 {device_index:u8} 00 0B 80 60",
+      "expect": "11 {device_index:u8} 00 0B",
+      "capture": {
+        "offset": 4,
+        "type": "u8"
+      }
+    }
+  ],
+  "capabilities": {
+    "dpi": {
+      "kind": "range",
+      "min": 100,
+      "max": 25600,
+      "step": 50,
+      "unit": "DPI",
+      "read": {
+        "send": "11 {device_index:u8} {dpi_feature:u8} 2B 00",
+        "expect": "11 {device_index:u8} {dpi_feature:u8} 2B",
+        "parse": {
+          "offset": 5,
+          "type": "u16be"
+        }
+      },
+      "write": {
+        "send": "11 {device_index:u8} {dpi_feature:u8} 3B 00 {value:u16be}",
+        "expect": "11 {device_index:u8} {dpi_feature:u8} 3B"
+      }
+    },
+    "polling_rate": {
+      "kind": "enum",
+      "unit": "Hz",
+      "values": [
+        { "value": 1000, "wire": 1 },
+        { "value": 500, "wire": 2 },
+        { "value": 250, "wire": 4 },
+        { "value": 125, "wire": 8 }
+      ],
+      "read": {
+        "send": "11 {device_index:u8} {rate_feature:u8} 1B",
+        "expect": "11 {device_index:u8} {rate_feature:u8} 1B",
+        "parse": {
+          "offset": 4,
+          "type": "u8",
+          "map": "wire"
+        }
+      },
+      "write": {
+        "send": "11 {device_index:u8} {rate_feature:u8} 2B {value:wire:u8}",
+        "expect": "11 {device_index:u8} {rate_feature:u8} 2B"
+      }
+    }
+  },
+  "quirks": {
+    "settle_ms": 20
+  },
+  "provenance": {
+    "captured_with": "sbprobe hidpp --trace (independent hand-written client)",
+    "capture": "captures/logitech-lightspeed-hidpp-mouse.json",
+    "verified": "replay"
+  }
+}

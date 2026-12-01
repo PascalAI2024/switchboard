@@ -1,0 +1,380 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PascalAI2024/switchboard/main/schema/module.v0.json",
+  "title": "Switchboard Device Module v0",
+  "description": "Declarative HID settings protocol description for a single device or receiver collection.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "name",
+    "match",
+    "transport",
+    "capabilities"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "URI of the module JSON Schema."
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 0,
+      "description": "Schema format version. Engines refuse modules with a schema_version higher than they understand."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Unique lowercase kebab-case identifier for this module."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable device name."
+    },
+    "match": {
+      "$ref": "#/$defs/match"
+    },
+    "transport": {
+      "$ref": "#/$defs/transport"
+    },
+    "constants": {
+      "type": "object",
+      "description": "Named integer constants available to send, expect, and error templates.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "not": { "const": "value" }
+      },
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "session": {
+      "type": "array",
+      "description": "Ordered initialization steps executed once before the first capability read or write.",
+      "items": {
+        "$ref": "#/$defs/sessionStep"
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "description": "Map of capability name to declarative range, enum, or toggle definition.",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/capability"
+      }
+    },
+    "quirks": {
+      "$ref": "#/$defs/quirks"
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenance"
+    }
+  },
+  "$defs": {
+    "hexU16": {
+      "type": "string",
+      "pattern": "^0[xX][0-9A-Fa-f]{4}$",
+      "description": "16-bit unsigned integer formatted as 0xXXXX."
+    },
+    "valueType": {
+      "type": "string",
+      "enum": ["u8", "u16be", "u16le", "u32be", "u32le"],
+      "description": "Wire integer encoding."
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor_id", "product_id"],
+      "properties": {
+        "vendor_id": {
+          "$ref": "#/$defs/hexU16"
+        },
+        "product_id": {
+          "$ref": "#/$defs/hexU16"
+        },
+        "usage_page": {
+          "$ref": "#/$defs/hexU16"
+        },
+        "usage": {
+          "$ref": "#/$defs/hexU16"
+        },
+        "interface": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "release_number": {
+          "$ref": "#/$defs/hexU16"
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["send", "receive", "report_length"],
+      "properties": {
+        "send": {
+          "type": "string",
+          "enum": ["output", "feature"]
+        },
+        "receive": {
+          "type": "string",
+          "enum": ["input", "feature"]
+        },
+        "report_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "default": 1000
+        },
+        "error": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Expect-style byte prefix template; any reply matching this prefix is treated as a device error."
+        }
+      }
+    },
+    "checksum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algo", "range", "at"],
+      "properties": {
+        "algo": {
+          "type": "string",
+          "enum": ["sum8", "xor8", "crc8", "crc16_ccitt"]
+        },
+        "range": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 1 }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Half-open byte range [start, end) covered by the checksum."
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Byte index where the computed checksum is written (big-endian at [at, at+1] for crc16_ccitt)."
+        }
+      }
+    },
+    "captureSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset", "type"],
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "$ref": "#/$defs/valueType"
+        }
+      }
+    },
+    "sessionStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "send"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "not": { "const": "value" }
+        },
+        "send": {
+          "type": "string",
+          "minLength": 2
+        },
+        "checksum": {
+          "$ref": "#/$defs/checksum"
+        },
+        "expect": {
+          "type": "string",
+          "minLength": 2
+        },
+        "capture": {
+          "$ref": "#/$defs/captureSpec"
+        }
+      }
+    },
+    "parseSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset", "type"],
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "$ref": "#/$defs/valueType"
+        },
+        "map": {
+          "type": "string",
+          "enum": ["wire"]
+        }
+      }
+    },
+    "readOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["send", "parse"],
+      "properties": {
+        "send": {
+          "type": "string",
+          "minLength": 2
+        },
+        "checksum": {
+          "$ref": "#/$defs/checksum"
+        },
+        "expect": {
+          "type": "string",
+          "minLength": 2
+        },
+        "parse": {
+          "$ref": "#/$defs/parseSpec"
+        }
+      }
+    },
+    "writeOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["send"],
+      "properties": {
+        "send": {
+          "type": "string",
+          "minLength": 2
+        },
+        "checksum": {
+          "$ref": "#/$defs/checksum"
+        },
+        "expect": {
+          "type": "string",
+          "minLength": 2
+        }
+      }
+    },
+    "enumValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": "integer"
+        },
+        "wire": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "capability": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "min", "max"],
+          "anyOf": [
+            { "required": ["read"] },
+            { "required": ["write"] }
+          ],
+          "properties": {
+            "kind": { "const": "range" },
+            "min": { "type": "integer" },
+            "max": { "type": "integer" },
+            "step": { "type": "integer", "minimum": 1, "default": 1 },
+            "unit": { "type": "string" },
+            "label": { "type": "string" },
+            "read": { "$ref": "#/$defs/readOp" },
+            "write": { "$ref": "#/$defs/writeOp" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "values"],
+          "anyOf": [
+            { "required": ["read"] },
+            { "required": ["write"] }
+          ],
+          "properties": {
+            "kind": { "const": "enum" },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/enumValue" }
+            },
+            "unit": { "type": "string" },
+            "label": { "type": "string" },
+            "read": { "$ref": "#/$defs/readOp" },
+            "write": { "$ref": "#/$defs/writeOp" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "on", "off"],
+          "anyOf": [
+            { "required": ["read"] },
+            { "required": ["write"] }
+          ],
+          "properties": {
+            "kind": { "const": "toggle" },
+            "on": { "type": "integer" },
+            "off": { "type": "integer" },
+            "unit": { "type": "string" },
+            "label": { "type": "string" },
+            "read": { "$ref": "#/$defs/readOp" },
+            "write": { "$ref": "#/$defs/writeOp" }
+          }
+        }
+      ]
+    },
+    "quirks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "settle_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["captured_with", "verified"],
+      "properties": {
+        "captured_with": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capture": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verified": {
+          "type": "string",
+          "enum": ["replay", "on-device", "unverified"]
+        }
+      }
+    }
+  }
+}
