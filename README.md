@@ -2,10 +2,12 @@
 
 An open hub for Windows device settings: one app instead of a dozen vendor utilities.
 
-**Status: P0 (scaffold and feasibility spikes), as of 2026-12-01.** The Tauri app lists
-connected HID devices, and `sbprobe` reads and reversibly writes a setting on a real Logitech
-mouse; see [docs/REACHABILITY.md](docs/REACHABILITY.md). There is no device configuration UI
-yet; that is P1 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
+**Status: P1 (module engine v0), as of 2026-12-01.** Device support is a JSON module
+([docs/MODULES.md](docs/MODULES.md), schema in `schema/module.v0.json`). The app lists the
+devices that have a module and builds their settings page from the module's capabilities;
+today that is one device, a Logitech LIGHTSPEED mouse (DPI and polling rate).
+`sbprobe module replay` checks a module byte for byte against a capture recorded on real
+hardware. Monitor control is P2 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
 
 A typical Windows gaming or workstation PC accumulates a dozen vendor apps. Each has its
 own resident service, tray icon, and auto-updater. Together they do four basic jobs:
@@ -14,8 +16,9 @@ peripherals store those settings in onboard flash, so the resident service is ra
 needed after setup ([docs/RESEARCH.md](docs/RESEARCH.md), section 1).
 
 The plan is a small native core, a modern UI, and crowdsourced, declarative device
-modules. Support for a new device would be a data file the community contributes, not a
-C++ plugin. None of this is built yet.
+modules. Support for a new device is a data file the community contributes, not a
+C++ plugin. The module engine exists; the capture pipeline that makes writing modules easy
+(P3) does not yet.
 
 ## Proposed architecture
 
