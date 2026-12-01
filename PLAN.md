@@ -1,7 +1,7 @@
 # Switchboard — build plan
 
-Phases are sequential; each has concrete acceptance criteria. Nothing below P0 exists
-yet — this repo is research + plan.
+Phases are sequential; each has concrete acceptance criteria. P0 is in review (M0 pull
+request); nothing from P1 on exists yet.
 
 ## P0 — Scaffold & feasibility spikes
 
