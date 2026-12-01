@@ -123,7 +123,16 @@ function onCreateFileW() {
     bump("CreateFileW.hit");
     const p = num(arg(0));
     if (!(p > 0)) return;
-    const path = String(host.memory.readWideString(arg(0), 260)).toLowerCase();
+    // With a length, readWideString reads exactly that many characters, which fails when a short
+    // path ends near unreadable memory; the retry reads up to the terminating null instead.
+    let raw;
+    try {
+      raw = host.memory.readWideString(arg(0), 260);
+    } catch (err) {
+      bump("CreateFileW.reread");
+      raw = host.memory.readWideString(arg(0));
+    }
+    const path = String(raw).toLowerCase();
     if (path.indexOf("\\\\?\\hid#") !== 0 && path.indexOf("\\\\.\\hid#") !== 0) return;
     for (const c of collections) {
       if (path.indexOf(c.token) === 4) {
