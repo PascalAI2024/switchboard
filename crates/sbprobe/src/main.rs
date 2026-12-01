@@ -4,6 +4,7 @@
 //! Plain text by default; pass `--json` for machine-readable output.
 //! Serial numbers are never read, stored, or printed.
 
+mod ddc_cmd;
 mod module_cmd;
 
 use std::fs::{self, File};
@@ -56,6 +57,11 @@ enum Command {
     Module {
         #[command(subcommand)]
         command: module_cmd::ModuleCommand,
+    },
+    /// DDC/CI monitor inspection and safe test writes
+    Ddc {
+        #[command(subcommand)]
+        command: ddc_cmd::DdcCommand,
     },
 }
 
@@ -318,6 +324,7 @@ fn run(cli: Cli) -> Result<(), String> {
             } => cmd_hidpp_restore(&state_file, timeout_ms, cli.json),
         },
         Command::Module { command } => module_cmd::run(command, cli.json),
+        Command::Ddc { command } => ddc_cmd::run(command, cli.json),
     }
 }
 
