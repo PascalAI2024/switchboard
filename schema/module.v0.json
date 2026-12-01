@@ -5,14 +5,7 @@
   "description": "Declarative HID settings protocol description for a single device or receiver collection.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schema_version",
-    "id",
-    "name",
-    "match",
-    "transport",
-    "capabilities"
-  ],
+  "required": ["schema_version", "id", "name", "match", "transport", "capabilities"],
   "properties": {
     "$schema": {
       "type": "string",
@@ -290,10 +283,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "min", "max"],
-          "anyOf": [
-            { "required": ["read"] },
-            { "required": ["write"] }
-          ],
+          "anyOf": [{ "required": ["read"] }, { "required": ["write"] }],
           "properties": {
             "kind": { "const": "range" },
             "min": { "type": "integer" },
@@ -309,10 +299,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "values"],
-          "anyOf": [
-            { "required": ["read"] },
-            { "required": ["write"] }
-          ],
+          "anyOf": [{ "required": ["read"] }, { "required": ["write"] }],
           "properties": {
             "kind": { "const": "enum" },
             "values": {
@@ -330,10 +317,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "on", "off"],
-          "anyOf": [
-            { "required": ["read"] },
-            { "required": ["write"] }
-          ],
+          "anyOf": [{ "required": ["read"] }, { "required": ["write"] }],
           "properties": {
             "kind": { "const": "toggle" },
             "on": { "type": "integer" },

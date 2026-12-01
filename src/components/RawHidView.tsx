@@ -113,7 +113,11 @@ export function RawHidView({ diagnostics }: RawHidViewProps) {
 
   function renderTable() {
     if (loading) {
-      return <p className="status-text" role="status">Loading HID devices…</p>;
+      return (
+        <p className="status-text" role="status">
+          Loading HID devices…
+        </p>
+      );
     }
 
     if (error !== null) {

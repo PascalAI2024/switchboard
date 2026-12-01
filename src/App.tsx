@@ -141,7 +141,9 @@ function App() {
           <div className="rail-monitors-slot" data-slot="monitors" />
           <section className="rail-section" aria-labelledby="rail-devices-heading">
             <div className="rail-section-header">
-              <h2 id="rail-devices-heading" className="section-label">Devices</h2>
+              <h2 id="rail-devices-heading" className="section-label">
+                Devices
+              </h2>
               <button
                 type="button"
                 className="rail-action"
@@ -163,7 +165,9 @@ function App() {
                         aria-current={active ? "page" : undefined}
                         onClick={() => handleSelectDevice(device.key)}
                       >
-                        <span className="rail-item-name" title={device.name}>{device.name}</span>
+                        <span className="rail-item-name" title={device.name}>
+                          {device.name}
+                        </span>
                         <span className="rail-item-meta mono">
                           {formatVidPid(device.vendorId, device.productId)}
                         </span>

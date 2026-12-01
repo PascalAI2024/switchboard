@@ -149,7 +149,10 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t), color var(--t);
+  transition:
+    background-color var(--t),
+    border-color var(--t),
+    color var(--t);
 }
 
 .rail-item {
@@ -253,7 +256,9 @@ body {
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
-  transition: border-color var(--t), background-color var(--t);
+  transition:
+    border-color var(--t),
+    background-color var(--t);
 }
 
 .btn:hover:not(:disabled) {
@@ -438,7 +443,9 @@ body {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition: background-color var(--t), color var(--t);
+  transition:
+    background-color var(--t),
+    color var(--t);
 }
 
 .segmented-btn:last-child {
@@ -495,7 +502,9 @@ body {
   border-radius: 10px;
   background-color: var(--bg);
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t);
+  transition:
+    background-color var(--t),
+    border-color var(--t);
 }
 
 .switch-on {
@@ -511,7 +520,9 @@ body {
   height: 14px;
   border-radius: 50%;
   background-color: var(--text);
-  transition: transform var(--t), background-color var(--t);
+  transition:
+    transform var(--t),
+    background-color var(--t);
 }
 
 .switch-on .switch-thumb {
