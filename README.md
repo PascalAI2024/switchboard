@@ -2,12 +2,12 @@
 
 An open hub for Windows device settings: one app instead of a dozen vendor utilities.
 
-**Status: P1 (module engine v0), as of 2026-12-01.** Device support is a JSON module
-([docs/MODULES.md](docs/MODULES.md), schema in `schema/module.v0.json`). The app lists the
-devices that have a module and builds their settings page from the module's capabilities;
-today that is one device, a Logitech LIGHTSPEED mouse (DPI and polling rate).
-`sbprobe module replay` checks a module byte for byte against a capture recorded on real
-hardware. Monitor control is P2 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
+**Status: P2 (monitor control), as of 2026-12-01.** The app sets brightness, contrast and
+input source on DDC/CI monitors, one at a time or all at once (input changes ask first).
+`switchboard-resident`, an opt-in tray process of about 11 MB, adds global brightness
+hotkeys; the app starts and stops it and can launch it at sign-in. Devices are configured
+through JSON modules ([docs/MODULES.md](docs/MODULES.md)); today one device has a module, a
+Logitech LIGHTSPEED mouse. The capture pipeline for new modules is P3 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
 
 A typical Windows gaming or workstation PC accumulates a dozen vendor apps. Each has its
 own resident service, tray icon, and auto-updater. Together they do four basic jobs:
