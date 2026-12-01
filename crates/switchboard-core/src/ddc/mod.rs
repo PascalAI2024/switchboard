@@ -6,6 +6,7 @@
 //! [`CoreError::Unsupported`] while pure EDID, VCP, and monitor-ID helpers
 //! remain available and unit-tested everywhere.
 
+pub mod adjust;
 pub mod edid;
 pub mod vcp;
 #[cfg(windows)]
@@ -15,6 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 
+pub use adjust::{
+    AdjustReport, MonitorAdjustResult, SkippedMonitor, adjust_all, clamp_step, is_adjustable_code,
+};
 pub use edid::{EDID_BASE_BLOCK_LEN, EdidInfo, parse_edid};
 pub use vcp::{
     KNOWN_VCP_CODES, VCP_BRIGHTNESS, VCP_CONTRAST, VCP_INPUT_SOURCE, VCP_POWER_MODE, VCP_VOLUME,
@@ -49,6 +53,12 @@ pub enum DdcError {
     /// Requested VCP value exceeded the monitor's reported maximum.
     #[error("VCP 0x{code:02X} value {value} exceeds monitor maximum {max}")]
     ValueOutOfRange { code: u8, value: u16, max: u16 },
+
+    /// Attempted a relative adjustment on a VCP code other than `0x10` or `0x12`.
+    #[error(
+        "VCP code 0x{0:02X} is not allowed for relative adjustment (only 0x10 brightness and 0x12 contrast are permitted)"
+    )]
+    UnsupportedAdjustCode(u8),
 
     /// Underlying Win32 API call failed.
     #[error("Win32 {op} failed: {source}")]
@@ -139,6 +149,27 @@ pub fn set_vcp(id: &str, code: u8, value: u16) -> Result<(), CoreError> {
         let _ = (id, code, value);
         Err(unsupported_error())
     }
+}
+
+/// Read the current value of `code` from `id`, validate the proposed write with
+/// [`validate_vcp_write`], and write `value` via [`set_vcp`].
+///
+/// Refuses read-only codes (`0xD6` power mode) before issuing any hardware I/O,
+/// refuses input switches (`0x60`) unless `value` equals the current input or
+/// `allow_input_switch` is `true`, and refuses values exceeding the monitor's
+/// reported maximum.
+pub fn set_vcp_checked(
+    id: &str,
+    code: u8,
+    value: u16,
+    allow_input_switch: bool,
+) -> Result<(), CoreError> {
+    if is_read_only_code(code) {
+        return Err(DdcError::ReadOnlyCode(code).into());
+    }
+    let current = get_vcp(id, code)?;
+    validate_vcp_write(code, value, Some(current), allow_input_switch)?;
+    set_vcp(id, code, value)
 }
 
 /// Read the raw ASCII DDC/CI capabilities string for the monitor identified by `id`.
@@ -336,6 +367,14 @@ mod tests {
         let _ = sanitize_display_device(&info.display_device);
     }
 
+    #[test]
+    fn set_vcp_checked_refuses_read_only_code_before_io() {
+        assert!(matches!(
+            set_vcp_checked("GSM778B-1", VCP_POWER_MODE, 1, true),
+            Err(CoreError::Ddc(DdcError::ReadOnlyCode(VCP_POWER_MODE)))
+        ));
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn non_windows_public_functions_return_unsupported() {
@@ -346,6 +385,14 @@ mod tests {
         ));
         assert!(matches!(
             set_vcp("GSM778B-1", VCP_BRIGHTNESS, 50),
+            Err(CoreError::Unsupported(_))
+        ));
+        assert!(matches!(
+            set_vcp_checked("GSM778B-1", VCP_BRIGHTNESS, 50, false),
+            Err(CoreError::Unsupported(_))
+        ));
+        assert!(matches!(
+            adjust_all(VCP_BRIGHTNESS, 10),
             Err(CoreError::Unsupported(_))
         ));
         assert!(matches!(
