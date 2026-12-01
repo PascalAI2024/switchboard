@@ -169,7 +169,12 @@ pub async fn set_lighting_color(
     rgb_hex: String,
 ) -> Result<LightingControllerView, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        set_lighting_color_at(openrgb::DEFAULT_HOST, openrgb::DEFAULT_PORT, index, &rgb_hex)
+        set_lighting_color_at(
+            openrgb::DEFAULT_HOST,
+            openrgb::DEFAULT_PORT,
+            index,
+            &rgb_hex,
+        )
     })
     .await
     .map_err(|err| format!("lighting color write task failed: {err}"))?

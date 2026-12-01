@@ -77,7 +77,9 @@ impl Client {
     /// Fetch every controller currently registered on the server.
     pub fn controllers(&mut self) -> Result<Vec<Controller>, OpenRgbError> {
         let count = self.controller_count()?;
-        let mut out = Vec::with_capacity(count as usize);
+        // The count comes from the server: grow as controllers arrive instead of trusting it
+        // for one up-front allocation.
+        let mut out = Vec::with_capacity(count.min(64) as usize);
         for index in 0..count {
             out.push(self.controller(index)?);
         }
@@ -457,7 +459,9 @@ mod tests {
         let sent = handle.join().expect("fake server exited cleanly");
 
         // Exact UPDATELEDS payload: data_size=14, num_colors=2, two [R,G,B,0] entries.
-        let expected_update_leds = [14, 0, 0, 0, 2, 0, 0xAA, 0xBB, 0xCC, 0x00, 0x11, 0x22, 0x33, 0];
+        let expected_update_leds = [
+            14, 0, 0, 0, 2, 0, 0xAA, 0xBB, 0xCC, 0x00, 0x11, 0x22, 0x33, 0,
+        ];
         let expected = vec![
             // 1. Negotiate protocol version (client max = 4)
             encode_packet(0, PACKET_ID_REQUEST_PROTOCOL_VERSION, &4u32.to_le_bytes()).unwrap(),
