@@ -121,3 +121,34 @@ early, so scope claims stay honest.
 **Decision.** Do not add `ddc-hi` (or `winapi` / `windows-sys` for DDC/CI). Call Win32 directly from `switchboard-core::ddc` using hand-written `unsafe extern "system"` declarations linked against `dxva2`, `user32`, and `advapi32`, gated behind `#[cfg(windows)]`. Parse the 128-byte EDID base block in pure Rust (discarding serial strings from tag `0xFF`), release physical monitor handles through an RAII `DestroyPhysicalMonitors` guard, and return `CoreError::Unsupported` from the public DDC functions on non-Windows targets so the workspace still compiles and runs unit tests everywhere.
 
 **Consequences.** Zero new crate dependencies and zero `winapi 0.3` / `nvapi` bloat in `switchboard-core`; EDID names and stable `<pnp><product_code>-<instance>` IDs work across all GPUs (not just NVIDIA). Cost: we own ~11 FFI function declarations and four `#[repr(C)]` struct definitions (`Rect`, `MonitorInfoExW`, `DisplayDeviceW`, `PhysicalMonitor`), all locked against Windows SDK layouts with unit-tested struct sizes.
+
+---
+
+## ADR-009 — Built-in Windows ETW cannot capture USB HID payloads here; P3 does not use bus tracing
+
+**Context.** The owner ruled out USBPcap and any install for P3 captures: built-in Windows ETW
+only. We built ETW session tooling (`logman` plus the USB providers `Microsoft-Windows-USB-UCX`,
+`-USBXHCI` and `-USBHUB3`) and tested it on the development PC (Windows 11 Pro, build 26300) with
+three owner-approved traces. Each time, `sbprobe module watch` polled a Logitech LIGHTSPEED mouse
+over HID++, so known request bytes were on the bus.
+
+| Trace | Providers and keywords | Events | UCX data events (ids 22/25/28/29/32/33) | Our HID++ requests in any byte field |
+|---|---|---|---|---|
+| Session 1 (10 min) | All three, named keywords | not counted in full | 0 in the first 60,000 sampled | 0 |
+| verify (10 s) | UCX, mask `0x3C3`, level 5 | 3,819 | 0 (650 transfer-header pairs, ids 26/27) | 0 |
+| verify2 (10 s) | All three, `0xFFFFFFFF`, level `0xFF` | 21,222 (UCX 6,513, USBXHCI 14,525, USBHUB3 184) | 0 (1,980 transfer-header pairs) | 0 |
+
+The providers log transfer headers (pointers, lengths, status) and never the transfer data. Every
+trace was deleted after counting; only the counts above were kept.
+
+**Decision.** Stop USB bus tracing for P3 on this platform. The ETW session, runner and export
+scripts are not landed: they are archived on branch `archive/m3-etw` and in a bundle under
+`D:\backups\workspace-archives\dev-archive\switchboard\2026-12-01\`. What works lands:
+`sbprobe module watch`, which writes timestamped ground-truth labels for capability changes. The
+capture source for P3.1 is open again. The candidate is recording the vendor app's own HID calls
+with Microsoft's debugger, which goes to the owner as a written plan before anything runs.
+
+**Consequences.** P3.1 as written in [PLAN.md](../PLAN.md) (a Wireshark/USBPcap wrapper) is not
+reachable under the owner's no-install rule, and no capture file exists yet. P3.2 and later wait
+on a capture source. The labels format from `module watch` stays valid for any source that has
+timestamps.
