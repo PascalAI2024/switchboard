@@ -156,16 +156,15 @@ export function DevicePane({ device }: DevicePaneProps) {
 
   const anyReading = Object.values(capStates).some((entry) => entry.provenance === "loading");
   const anyWriting = Object.values(capStates).some((entry) => entry.writing);
+  const vidPid = formatVidPid(device.vendorId, device.productId);
+  const deviceMeta = `${vidPid} · ${formatInterfaceDetail(device)} · ${device.moduleId}`;
 
   return (
     <section className="pane-content" aria-label={device.name}>
       <header className="pane-header">
         <div className="pane-header-main">
           <h1 className="pane-title">{device.name}</h1>
-          <p className="pane-meta mono">
-            {formatVidPid(device.vendorId, device.productId)} · {formatInterfaceDetail(device)} ·{" "}
-            {device.moduleId}
-          </p>
+          <p className="pane-meta mono">{deviceMeta}</p>
         </div>
         <button
           type="button"

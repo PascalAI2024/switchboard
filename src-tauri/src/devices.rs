@@ -177,7 +177,12 @@ impl AppState {
     }
 
     /// Write a capability's value, then read it back when the capability is readable.
-    pub fn write_capability(&self, key: &str, cap: &str, value: i64) -> Result<WriteResult, String> {
+    pub fn write_capability(
+        &self,
+        key: &str,
+        cap: &str,
+        value: i64,
+    ) -> Result<WriteResult, String> {
         let slot = self.slot_for(key)?;
         let mut guard = slot
             .engine
