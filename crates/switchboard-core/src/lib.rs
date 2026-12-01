@@ -4,6 +4,7 @@
 pub mod descriptor;
 pub mod hid;
 pub mod hidpp;
+pub mod module;
 pub mod reach;
 
 /// Top-level error type returned by `switchboard-core` APIs.

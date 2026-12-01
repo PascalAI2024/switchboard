@@ -4,6 +4,8 @@
 //! Plain text by default; pass `--json` for machine-readable output.
 //! Serial numbers are never read, stored, or printed.
 
+mod module_cmd;
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,9 @@ use clap::{Args, Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use switchboard_core::descriptor::ReportKind;
 use switchboard_core::hid::{self, HidDeviceInfo};
-use switchboard_core::hidpp::{self, Client, DpiList, HidApiTransport, ProtocolVersion};
+use switchboard_core::hidpp::{
+    self, Client, DpiList, HidApiTransport, ProtocolVersion, RecordingTransport,
+};
 use switchboard_core::reach::{self, DescriptorOutcome, OpenOutcome};
 
 #[derive(Debug, Parser)]
@@ -47,6 +51,11 @@ enum Command {
     Hidpp {
         #[command(subcommand)]
         command: HidppCommand,
+    },
+    /// Declarative device module registry, read/write, and capture replay
+    Module {
+        #[command(subcommand)]
+        command: module_cmd::ModuleCommand,
     },
 }
 
@@ -111,6 +120,9 @@ enum DpiCommand {
         target: HidppIndexedArgs,
         #[arg(long, default_value_t = 0)]
         sensor: u8,
+        /// Record all sent/received HID++ frames to a capture v0 JSON file
+        #[arg(long)]
+        trace: Option<PathBuf>,
     },
     /// Save current DPI to state file, set value, verify, sleep, and restore
     Set {
@@ -124,6 +136,9 @@ enum DpiCommand {
         state_file: PathBuf,
         #[arg(long, default_value_t = 1500)]
         restore_after_ms: u64,
+        /// Record all sent/received HID++ frames to a capture v0 JSON file
+        #[arg(long)]
+        trace: Option<PathBuf>,
     },
 }
 
@@ -133,6 +148,9 @@ enum RateCommand {
     Get {
         #[command(flatten)]
         target: HidppIndexedArgs,
+        /// Record all sent/received HID++ frames to a capture v0 JSON file
+        #[arg(long)]
+        trace: Option<PathBuf>,
     },
     /// Save current rate to state file, set interval (ms), verify, sleep, and restore
     Set {
@@ -144,6 +162,9 @@ enum RateCommand {
         state_file: PathBuf,
         #[arg(long, default_value_t = 1500)]
         restore_after_ms: u64,
+        /// Record all sent/received HID++ frames to a capture v0 JSON file
+        #[arg(long)]
+        trace: Option<PathBuf>,
     },
 }
 
@@ -250,36 +271,53 @@ fn run(cli: Cli) -> Result<(), String> {
             HidppCommand::Ping { target } => cmd_hidpp_ping(&target, cli.json),
             HidppCommand::Features { target } => cmd_hidpp_features(&target, cli.json),
             HidppCommand::Dpi { command } => match command {
-                DpiCommand::Get { target, sensor } => cmd_hidpp_dpi_get(&target, sensor, cli.json),
+                DpiCommand::Get {
+                    target,
+                    sensor,
+                    trace,
+                } => cmd_hidpp_dpi_get(&target, sensor, trace.as_deref(), cli.json),
                 DpiCommand::Set {
                     value,
                     target,
                     sensor,
                     state_file,
                     restore_after_ms,
+                    trace,
                 } => cmd_hidpp_dpi_set(
                     value,
                     &target,
                     sensor,
                     &state_file,
                     restore_after_ms,
+                    trace.as_deref(),
                     cli.json,
                 ),
             },
             HidppCommand::Rate { command } => match command {
-                RateCommand::Get { target } => cmd_hidpp_rate_get(&target, cli.json),
+                RateCommand::Get { target, trace } => {
+                    cmd_hidpp_rate_get(&target, trace.as_deref(), cli.json)
+                }
                 RateCommand::Set {
                     ms,
                     target,
                     state_file,
                     restore_after_ms,
-                } => cmd_hidpp_rate_set(ms, &target, &state_file, restore_after_ms, cli.json),
+                    trace,
+                } => cmd_hidpp_rate_set(
+                    ms,
+                    &target,
+                    &state_file,
+                    restore_after_ms,
+                    trace.as_deref(),
+                    cli.json,
+                ),
             },
             HidppCommand::Restore {
                 state_file,
                 timeout_ms,
             } => cmd_hidpp_restore(&state_file, timeout_ms, cli.json),
         },
+        Command::Module { command } => module_cmd::run(command, cli.json),
     }
 }
 
@@ -463,20 +501,59 @@ fn cmd_hidpp_features(target: &HidppIndexedArgs, json: bool) -> Result<(), Strin
     Ok(())
 }
 
-fn cmd_hidpp_dpi_get(target: &HidppIndexedArgs, sensor: u8, json: bool) -> Result<(), String> {
-    let (info, client) = open_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
-    let sensor_count = client
-        .dpi_sensor_count(target.index)
+struct TraceSession<'a> {
+    info: &'a HidDeviceInfo,
+    client: &'a Client<RecordingTransport<HidApiTransport>>,
+    traced: bool,
+}
+
+fn cmd_hidpp_dpi_get(
+    target: &HidppIndexedArgs,
+    sensor: u8,
+    trace: Option<&Path>,
+    json: bool,
+) -> Result<(), String> {
+    let (info, client) = open_recording_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let session = TraceSession {
+        info: &info,
+        client: &client,
+        traced: trace.is_some(),
+    };
+    let result = run_hidpp_dpi_get(&session, target, sensor, json);
+    finish_trace(trace, &info, &client, result)
+}
+
+fn run_hidpp_dpi_get(
+    session: &TraceSession<'_>,
+    target: &HidppIndexedArgs,
+    sensor: u8,
+    json: bool,
+) -> Result<(), String> {
+    let feat_idx = resolve_session_features(
+        session.client,
+        target.index,
+        session.traced,
+        hidpp::FEATURE_ADJUSTABLE_DPI,
+    )?;
+
+    session.client.transport().begin_step("probe");
+    let sensor_count = session
+        .client
+        .dpi_sensor_count_at(target.index, feat_idx)
         .map_err(|e| e.to_string())?;
-    let supported = client
-        .get_dpi_list(target.index, sensor)
+    let supported = session
+        .client
+        .get_dpi_list_at(target.index, feat_idx, sensor)
         .map_err(|e| e.to_string())?;
-    let current = client
-        .get_dpi(target.index, sensor)
+
+    session.client.transport().begin_step("read dpi");
+    let current = session
+        .client
+        .get_dpi_at(target.index, feat_idx, sensor)
         .map_err(|e| e.to_string())?;
 
     let out = DpiGetOutput {
-        device: state_device_from_info(&info),
+        device: state_device_from_info(session.info),
         index: target.index,
         sensor_count,
         sensor,
@@ -492,7 +569,7 @@ fn cmd_hidpp_dpi_get(target: &HidppIndexedArgs, sensor: u8, json: bool) -> Resul
 
     println!(
         "DPI for {:04x}:{:04x} index 0x{:02x} sensor {} (of {}):",
-        info.vendor_id, info.product_id, target.index, sensor, sensor_count
+        session.info.vendor_id, session.info.product_id, target.index, sensor, sensor_count
     );
     println!("  current:   {} DPI", out.current_dpi);
     if let Some(def) = out.default_dpi {
@@ -508,13 +585,48 @@ fn cmd_hidpp_dpi_set(
     sensor: u8,
     state_file: &Path,
     restore_after_ms: u64,
+    trace: Option<&Path>,
     json: bool,
 ) -> Result<(), String> {
-    let (info, client) = open_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let (info, client) = open_recording_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let session = TraceSession {
+        info: &info,
+        client: &client,
+        traced: trace.is_some(),
+    };
+    let result = run_hidpp_dpi_set(
+        &session,
+        value,
+        target,
+        sensor,
+        state_file,
+        restore_after_ms,
+        json,
+    );
+    finish_trace(trace, &info, &client, result)
+}
+
+fn run_hidpp_dpi_set(
+    session: &TraceSession<'_>,
+    value: u16,
+    target: &HidppIndexedArgs,
+    sensor: u8,
+    state_file: &Path,
+    restore_after_ms: u64,
+    json: bool,
+) -> Result<(), String> {
+    let feat_idx = resolve_session_features(
+        session.client,
+        target.index,
+        session.traced,
+        hidpp::FEATURE_ADJUSTABLE_DPI,
+    )?;
 
     // 1. Refuse values not in the device's advertised DPI list before touching disk or device.
-    let supported = client
-        .get_dpi_list(target.index, sensor)
+    session.client.transport().begin_step("probe");
+    let supported = session
+        .client
+        .get_dpi_list_at(target.index, feat_idx, sensor)
         .map_err(|e| e.to_string())?;
     if !supported.contains(value) {
         return Err(format!(
@@ -523,14 +635,16 @@ fn cmd_hidpp_dpi_set(
     }
 
     // 2. Read current DPI.
-    let original = client
-        .get_dpi(target.index, sensor)
+    session.client.transport().begin_step("read dpi");
+    let original = session
+        .client
+        .get_dpi_at(target.index, feat_idx, sensor)
         .map_err(|e| e.to_string())?
         .dpi;
 
     // 3. Persist and fsync the state file BEFORE sending any write to the device.
     let state = SettingStateFile {
-        device: state_device_from_info(&info),
+        device: state_device_from_info(session.info),
         index: target.index,
         feature: format!("0x{:04x}", hidpp::FEATURE_ADJUSTABLE_DPI),
         setting: "dpi".to_owned(),
@@ -540,13 +654,20 @@ fn cmd_hidpp_dpi_set(
     write_and_fsync_state_file(state_file, &state)?;
 
     // 4. Write new DPI.
-    client
-        .set_dpi(target.index, sensor, value)
+    session
+        .client
+        .transport()
+        .begin_step(format!("write dpi={value}"));
+    session
+        .client
+        .set_dpi_at(target.index, feat_idx, sensor, value)
         .map_err(|e| format!("failed to write DPI {value}: {e}"))?;
 
     // 5. Read back after set (still attempt restore even if this read fails).
-    let after_set_res = client
-        .get_dpi(target.index, sensor)
+    session.client.transport().begin_step("read dpi");
+    let after_set_res = session
+        .client
+        .get_dpi_at(target.index, feat_idx, sensor)
         .map(|s| s.dpi)
         .map_err(|e| e.to_string());
 
@@ -554,7 +675,14 @@ fn cmd_hidpp_dpi_set(
     thread::sleep(Duration::from_millis(restore_after_ms));
 
     // 7. Restore original value.
-    if let Err(err) = client.set_dpi(target.index, sensor, original) {
+    session
+        .client
+        .transport()
+        .begin_step(format!("write dpi={original}"));
+    if let Err(err) = session
+        .client
+        .set_dpi_at(target.index, feat_idx, sensor, original)
+    {
         return Err(restore_failure_message(
             state_file,
             &format!("failed to restore original DPI {original}: {err}"),
@@ -562,7 +690,8 @@ fn cmd_hidpp_dpi_set(
     }
 
     // 8. Read back after restore.
-    let after_restore = match client.get_dpi(target.index, sensor) {
+    session.client.transport().begin_step("read dpi");
+    let after_restore = match session.client.get_dpi_at(target.index, feat_idx, sensor) {
         Ok(s) => s.dpi,
         Err(err) => {
             return Err(restore_failure_message(
@@ -610,17 +739,47 @@ fn cmd_hidpp_dpi_set(
     Ok(())
 }
 
-fn cmd_hidpp_rate_get(target: &HidppIndexedArgs, json: bool) -> Result<(), String> {
-    let (info, client) = open_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
-    let supported_ms = client
-        .get_report_rate_list(target.index)
+fn cmd_hidpp_rate_get(
+    target: &HidppIndexedArgs,
+    trace: Option<&Path>,
+    json: bool,
+) -> Result<(), String> {
+    let (info, client) = open_recording_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let session = TraceSession {
+        info: &info,
+        client: &client,
+        traced: trace.is_some(),
+    };
+    let result = run_hidpp_rate_get(&session, target, json);
+    finish_trace(trace, &info, &client, result)
+}
+
+fn run_hidpp_rate_get(
+    session: &TraceSession<'_>,
+    target: &HidppIndexedArgs,
+    json: bool,
+) -> Result<(), String> {
+    let feat_idx = resolve_session_features(
+        session.client,
+        target.index,
+        session.traced,
+        hidpp::FEATURE_REPORT_RATE,
+    )?;
+
+    session.client.transport().begin_step("probe");
+    let supported_ms = session
+        .client
+        .get_report_rate_list_at(target.index, feat_idx)
         .map_err(|e| e.to_string())?;
-    let current_ms = client
-        .get_report_rate(target.index)
+
+    session.client.transport().begin_step("read polling_rate");
+    let current_ms = session
+        .client
+        .get_report_rate_at(target.index, feat_idx)
         .map_err(|e| e.to_string())?;
 
     let out = RateGetOutput {
-        device: state_device_from_info(&info),
+        device: state_device_from_info(session.info),
         index: target.index,
         current_ms,
         current_hz: ms_to_hz(current_ms),
@@ -647,7 +806,7 @@ fn cmd_hidpp_rate_get(target: &HidppIndexedArgs, json: bool) -> Result<(), Strin
 
     println!(
         "Report rate for {:04x}:{:04x} index 0x{:02x}:",
-        info.vendor_id, info.product_id, target.index
+        session.info.vendor_id, session.info.product_id, target.index
     );
     println!("  current:   {} ms ({hz_label})", out.current_ms);
     println!("  supported: {}", supported_str.join(", "));
@@ -659,13 +818,39 @@ fn cmd_hidpp_rate_set(
     target: &HidppIndexedArgs,
     state_file: &Path,
     restore_after_ms: u64,
+    trace: Option<&Path>,
     json: bool,
 ) -> Result<(), String> {
-    let (info, client) = open_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let (info, client) = open_recording_hidpp_client(target.vid, target.pid, target.timeout_ms)?;
+    let session = TraceSession {
+        info: &info,
+        client: &client,
+        traced: trace.is_some(),
+    };
+    let result = run_hidpp_rate_set(&session, ms, target, state_file, restore_after_ms, json);
+    finish_trace(trace, &info, &client, result)
+}
+
+fn run_hidpp_rate_set(
+    session: &TraceSession<'_>,
+    ms: u8,
+    target: &HidppIndexedArgs,
+    state_file: &Path,
+    restore_after_ms: u64,
+    json: bool,
+) -> Result<(), String> {
+    let feat_idx = resolve_session_features(
+        session.client,
+        target.index,
+        session.traced,
+        hidpp::FEATURE_REPORT_RATE,
+    )?;
 
     // 1. Refuse values not in the device's advertised report rate list.
-    let supported = client
-        .get_report_rate_list(target.index)
+    session.client.transport().begin_step("probe");
+    let supported = session
+        .client
+        .get_report_rate_list_at(target.index, feat_idx)
         .map_err(|e| e.to_string())?;
     if !supported.contains(&ms) {
         return Err(format!(
@@ -674,13 +859,15 @@ fn cmd_hidpp_rate_set(
     }
 
     // 2. Read current report rate.
-    let original = client
-        .get_report_rate(target.index)
+    session.client.transport().begin_step("read polling_rate");
+    let original = session
+        .client
+        .get_report_rate_at(target.index, feat_idx)
         .map_err(|e| e.to_string())?;
 
     // 3. Persist and fsync state file BEFORE any write.
     let state = SettingStateFile {
-        device: state_device_from_info(&info),
+        device: state_device_from_info(session.info),
         index: target.index,
         feature: format!("0x{:04x}", hidpp::FEATURE_REPORT_RATE),
         setting: "rate".to_owned(),
@@ -690,20 +877,31 @@ fn cmd_hidpp_rate_set(
     write_and_fsync_state_file(state_file, &state)?;
 
     // 4. Write new report rate.
-    client
-        .set_report_rate(target.index, ms)
+    session.client.transport().begin_step(rate_write_action(ms));
+    session
+        .client
+        .set_report_rate_at(target.index, feat_idx, ms)
         .map_err(|e| format!("failed to write report rate {ms}ms: {e}"))?;
 
     // 5. Read back after set.
-    let after_set_res = client
-        .get_report_rate(target.index)
+    session.client.transport().begin_step("read polling_rate");
+    let after_set_res = session
+        .client
+        .get_report_rate_at(target.index, feat_idx)
         .map_err(|e| e.to_string());
 
     // 6. Sleep.
     thread::sleep(Duration::from_millis(restore_after_ms));
 
     // 7. Restore original value.
-    if let Err(err) = client.set_report_rate(target.index, original) {
+    session
+        .client
+        .transport()
+        .begin_step(rate_write_action(original));
+    if let Err(err) = session
+        .client
+        .set_report_rate_at(target.index, feat_idx, original)
+    {
         return Err(restore_failure_message(
             state_file,
             &format!("failed to restore original report rate {original}ms: {err}"),
@@ -711,7 +909,8 @@ fn cmd_hidpp_rate_set(
     }
 
     // 8. Read back after restore.
-    let after_restore = match client.get_report_rate(target.index) {
+    session.client.transport().begin_step("read polling_rate");
+    let after_restore = match session.client.get_report_rate_at(target.index, feat_idx) {
         Ok(val) => val,
         Err(err) => {
             return Err(restore_failure_message(
@@ -844,6 +1043,70 @@ fn open_hidpp_client(
     let (info, transport) = hidpp::open_long_collection(vid, pid).map_err(|e| e.to_string())?;
     let client = Client::new(transport).with_timeout_ms(timeout_ms);
     Ok((info, client))
+}
+
+fn open_recording_hidpp_client(
+    vid: u16,
+    pid: u16,
+    timeout_ms: i32,
+) -> Result<(HidDeviceInfo, Client<RecordingTransport<HidApiTransport>>), String> {
+    let (info, transport) = hidpp::open_long_collection(vid, pid).map_err(|e| e.to_string())?;
+    let client = Client::new(RecordingTransport::new(transport)).with_timeout_ms(timeout_ms);
+    Ok((info, client))
+}
+
+fn resolve_session_features(
+    client: &Client<RecordingTransport<HidApiTransport>>,
+    device_index: u8,
+    traced: bool,
+    primary_feature: u16,
+) -> Result<u8, String> {
+    if traced {
+        client.transport().begin_step("session");
+        let dpi_feat = client
+            .get_feature(device_index, hidpp::FEATURE_ADJUSTABLE_DPI)
+            .map_err(|e| e.to_string())?;
+        let rate_feat = client
+            .get_feature(device_index, hidpp::FEATURE_REPORT_RATE)
+            .map_err(|e| e.to_string())?;
+        let chosen = if primary_feature == hidpp::FEATURE_ADJUSTABLE_DPI {
+            dpi_feat
+        } else {
+            rate_feat
+        };
+        chosen.ok_or_else(|| hidpp::HidppError::FeatureNotSupported(primary_feature).to_string())
+    } else {
+        client
+            .get_feature(device_index, primary_feature)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| hidpp::HidppError::FeatureNotSupported(primary_feature).to_string())
+    }
+}
+
+fn finish_trace(
+    trace: Option<&Path>,
+    info: &HidDeviceInfo,
+    client: &Client<RecordingTransport<HidApiTransport>>,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    if let Some(trace_path) = trace {
+        let steps = client.transport().steps();
+        if !steps.is_empty() {
+            if result.is_ok() {
+                module_cmd::write_trace_capture(trace_path, info, &steps)?;
+            } else {
+                let _ = module_cmd::write_trace_capture(trace_path, info, &steps);
+            }
+        }
+    }
+    result
+}
+
+fn rate_write_action(ms: u8) -> String {
+    match ms_to_hz(ms) {
+        Some(hz) => format!("write polling_rate={hz}"),
+        None => format!("write polling_rate={ms}"),
+    }
 }
 
 fn state_device_from_info(info: &HidDeviceInfo) -> StateDevice {

@@ -1,212 +1,206 @@
-import { useEffect, useMemo, useState } from "react";
-import { listHidDevices } from "./lib/api";
-import type { HidDeviceInfo } from "./lib/types";
+import { useEffect, useState } from "react";
+import { listDevices, listDiagnostics } from "./lib/api";
+import { formatError, formatVidPid } from "./lib/capabilities";
+import type { DeviceView, ModuleDiagnostic } from "./lib/types";
+import { DevicePane } from "./components/DevicePane";
+import { RawHidView } from "./components/RawHidView";
 import "./App.css";
 
-interface DeviceGroup {
-  key: string;
-  vendorId: number;
-  productId: number;
-  product: string | null;
-  manufacturer: string | null;
-  bus: string;
-  serialPresent: boolean;
-  interfaces: HidDeviceInfo[];
-}
-
-function formatHex16(value: number): string {
-  return `0x${value.toString(16).toUpperCase().padStart(4, "0")}`;
-}
-
-function formatVidPid(vendorId: number, productId: number): string {
-  return `${formatHex16(vendorId)}:${formatHex16(productId)}`;
-}
-
-function formatUsage(usagePage: number, usage: number): string {
-  return `${formatHex16(usagePage)}:${formatHex16(usage)}`;
-}
-
-function formatInterfaceNumber(interfaceNumber: number): string {
-  return interfaceNumber < 0 ? "—" : String(interfaceNumber);
-}
-
-function interfaceKey(iface: HidDeviceInfo): string {
-  return `${iface.path}:${iface.interfaceNumber}:${iface.usagePage}:${iface.usage}`;
-}
-
-function formatError(err: unknown): string {
-  if (err instanceof Error) {
-    return err.message;
-  }
-  if (typeof err === "string") {
-    return err;
-  }
-  return String(err);
-}
-
-function compareInterfaces(a: HidDeviceInfo, b: HidDeviceInfo): number {
-  if (a.interfaceNumber !== b.interfaceNumber) {
-    return a.interfaceNumber - b.interfaceNumber;
-  }
-  if (a.usagePage !== b.usagePage) {
-    return a.usagePage - b.usagePage;
-  }
-  return a.usage - b.usage;
-}
-
-function groupDevices(devices: HidDeviceInfo[]): DeviceGroup[] {
-  const groups = new Map<string, DeviceGroup>();
-
-  for (const device of devices) {
-    const key = formatVidPid(device.vendorId, device.productId);
-    const existing = groups.get(key);
-    if (existing) {
-      if (!existing.product && device.product) {
-        existing.product = device.product;
-      }
-      if (!existing.manufacturer && device.manufacturer) {
-        existing.manufacturer = device.manufacturer;
-      }
-      if (existing.bus === "unknown" && device.bus !== "unknown") {
-        existing.bus = device.bus;
-      }
-      existing.serialPresent = existing.serialPresent || device.serialPresent;
-      existing.interfaces.push(device);
-    } else {
-      groups.set(key, {
-        key,
-        vendorId: device.vendorId,
-        productId: device.productId,
-        product: device.product,
-        manufacturer: device.manufacturer,
-        bus: device.bus,
-        serialPresent: device.serialPresent,
-        interfaces: [device],
-      });
-    }
-  }
-
-  const sorted = Array.from(groups.values());
-  sorted.sort((a, b) => a.vendorId - b.vendorId || a.productId - b.productId);
-  for (const group of sorted) {
-    group.interfaces.sort(compareInterfaces);
-  }
-  return sorted;
-}
+type ActiveView = "device" | "raw-hid";
 
 function App() {
-  const [devices, setDevices] = useState<HidDeviceInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // Bumping reloadKey re-runs the effect; the cleanup drops replies from superseded loads.
+  const [devices, setDevices] = useState<DeviceView[]>([]);
+  const [diagnostics, setDiagnostics] = useState<ModuleDiagnostic[]>([]);
+  const [loadingDevices, setLoadingDevices] = useState(true);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<ActiveView>("device");
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let stale = false;
-    listHidDevices()
-      .then((result) => {
-        if (!stale) setDevices(result);
+    listDiagnostics()
+      .then((items) => {
+        if (!stale) setDiagnostics(items);
       })
       .catch((err: unknown) => {
-        if (!stale) setError(formatError(err));
+        if (!stale) {
+          setDiagnostics([{ path: "modules", message: formatError(err) }]);
+        }
+      });
+    return () => {
+      stale = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let stale = false;
+    listDevices()
+      .then((matched) => {
+        if (stale) {
+          return;
+        }
+        setDevices(matched);
+        setSelectedKey((prev) => {
+          if (prev && matched.some((item) => item.key === prev)) {
+            return prev;
+          }
+          return matched[0]?.key ?? null;
+        });
+      })
+      .catch((err: unknown) => {
+        if (!stale) {
+          setDevicesError(formatError(err));
+        }
       })
       .finally(() => {
-        if (!stale) setLoading(false);
+        if (!stale) {
+          setLoadingDevices(false);
+        }
       });
+
     return () => {
       stale = true;
     };
   }, [reloadKey]);
 
-  const groups = useMemo(() => groupDevices(devices), [devices]);
+  const selectedDevice = devices.find((item) => item.key === selectedKey) ?? null;
 
-  function handleRefresh() {
-    setLoading(true);
-    setError(null);
+  function handleRefreshDevices() {
+    setLoadingDevices(true);
+    setDevicesError(null);
     setReloadKey((key) => key + 1);
   }
 
-  function renderBody() {
-    if (loading) {
-      return (
-        <p className="status" role="status">
-          Loading HID devices...
-        </p>
-      );
-    }
-
-    if (error !== null) {
-      return (
-        <div className="status status-error" role="alert">
-          <p className="status-title">Failed to list HID devices</p>
-          <p className="status-detail">{error}</p>
-        </div>
-      );
-    }
-
-    if (groups.length === 0) {
-      return <p className="status">No connected HID devices found.</p>;
-    }
-
-    const deviceLabel = groups.length === 1 ? "device" : "devices";
-    const interfaceLabel = devices.length === 1 ? "interface" : "interfaces";
-    const summary = `${groups.length} ${deviceLabel} (${devices.length} ${interfaceLabel})`;
-
-    return (
-      <>
-        <p className="summary">{summary}</p>
-        <div className="table-wrap">
-          <table className="device-table">
-            <thead>
-              <tr>
-                <th>VID:PID / Interface</th>
-                <th>Product / Usage</th>
-                <th>Manufacturer</th>
-                <th>Bus</th>
-                <th>Serial present</th>
-              </tr>
-            </thead>
-            {groups.map((group) => (
-              <tbody key={group.key} className="device-group">
-                <tr className="device-group-row">
-                  <td className="mono">{group.key}</td>
-                  <td className="device-name">{group.product || "Unknown product"}</td>
-                  <td>{group.manufacturer || "—"}</td>
-                  <td className="bus">{group.bus}</td>
-                  <td>{group.serialPresent ? "Yes" : "No"}</td>
-                </tr>
-                {group.interfaces.map((iface) => (
-                  <tr key={interfaceKey(iface)} className="device-interface-row">
-                    <td className="interface-cell mono">
-                      Interface {formatInterfaceNumber(iface.interfaceNumber)}
-                    </td>
-                    <td className="mono">{formatUsage(iface.usagePage, iface.usage)}</td>
-                    <td className="muted">—</td>
-                    <td className="muted">—</td>
-                    <td>{iface.serialPresent ? "Yes" : "No"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
-      </>
-    );
+  function handleSelectDevice(key: string) {
+    setSelectedKey(key);
+    setActiveView("device");
   }
 
-  return (
-    <main className="app">
-      <header className="header">
-        <div>
-          <h1>Switchboard</h1>
-          <p className="subtitle">Connected HID devices</p>
+  function renderRightPane() {
+    if (activeView === "raw-hid") {
+      return <RawHidView diagnostics={diagnostics} />;
+    }
+
+    if (loadingDevices && devices.length === 0) {
+      return (
+        <div className="empty-state" role="status">
+          <p className="empty-title">Scanning connected devices…</p>
         </div>
-        <button type="button" className="btn" onClick={handleRefresh} disabled={loading}>
-          {loading ? "Refreshing..." : "Refresh"}
-        </button>
-      </header>
-      {renderBody()}
-    </main>
+      );
+    }
+
+    if (devicesError !== null && devices.length === 0) {
+      return (
+        <div className="empty-state" role="alert">
+          <p className="empty-title">Failed to list devices</p>
+          <p className="empty-detail danger-text mono">{devicesError}</p>
+          <div className="empty-actions">
+            <button type="button" className="btn" onClick={handleRefreshDevices}>
+              Retry
+            </button>
+            <button type="button" className="link-btn" onClick={() => setActiveView("raw-hid")}>
+              Open Raw HID
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedDevice === null) {
+      const diagCount = diagnostics.length;
+      return (
+        <div className="empty-state">
+          <p className="empty-title">No supported devices connected</p>
+          <p className="empty-detail">
+            Inspect attached USB and HID interfaces in{" "}
+            <button type="button" className="link-btn" onClick={() => setActiveView("raw-hid")}>
+              Raw HID
+            </button>
+            .
+          </p>
+          {diagCount > 0 ? (
+            <p className="empty-detail danger-text">
+              {diagCount} module {diagCount === 1 ? "file" : "files"} failed to load — view details
+              in Raw HID.
+            </p>
+          ) : null}
+        </div>
+      );
+    }
+
+    return <DevicePane key={selectedDevice.key} device={selectedDevice} />;
+  }
+
+  const issueCount = diagnostics.length;
+
+  return (
+    <div className="shell">
+      <aside className="rail" aria-label="Navigation">
+        <div className="rail-body">
+          <div className="rail-monitors-slot" data-slot="monitors" />
+          <section className="rail-section" aria-labelledby="rail-devices-heading">
+            <div className="rail-section-header">
+              <h2 id="rail-devices-heading" className="section-label">
+                Devices
+              </h2>
+              <button
+                type="button"
+                className="rail-action"
+                onClick={handleRefreshDevices}
+                disabled={loadingDevices}
+              >
+                {loadingDevices ? "…" : "Refresh"}
+              </button>
+            </div>
+            {devices.length > 0 ? (
+              <ul className="rail-list">
+                {devices.map((device) => {
+                  const active = activeView === "device" && device.key === selectedKey;
+                  return (
+                    <li key={device.key}>
+                      <button
+                        type="button"
+                        className={active ? "rail-item rail-item-active" : "rail-item"}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => handleSelectDevice(device.key)}
+                      >
+                        <span className="rail-item-name" title={device.name}>
+                          {device.name}
+                        </span>
+                        <span className="rail-item-meta mono">
+                          {formatVidPid(device.vendorId, device.productId)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </section>
+        </div>
+
+        <footer className="rail-footer">
+          <button
+            type="button"
+            className={
+              activeView === "raw-hid" ? "rail-footer-link rail-item-active" : "rail-footer-link"
+            }
+            aria-current={activeView === "raw-hid" ? "page" : undefined}
+            onClick={() => setActiveView("raw-hid")}
+          >
+            <span>Raw HID</span>
+            {issueCount > 0 ? (
+              <span className="rail-issue-count">
+                {issueCount} {issueCount === 1 ? "issue" : "issues"}
+              </span>
+            ) : null}
+          </button>
+        </footer>
+      </aside>
+
+      <main className="pane">{renderRightPane()}</main>
+    </div>
   );
 }
 
