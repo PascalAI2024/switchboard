@@ -38,7 +38,6 @@ export function DevicePane({ device }: DevicePaneProps) {
 
   useEffect(() => {
     let cancelled = false;
-    setCapStates(initialCapabilityStates(device.capabilities));
 
     for (const cap of device.capabilities) {
       if (!cap.readable) {
@@ -170,7 +169,10 @@ export function DevicePane({ device }: DevicePaneProps) {
           type="button"
           className="btn"
           disabled={anyReading || anyWriting}
-          onClick={() => setReadCycle((count) => count + 1)}
+          onClick={() => {
+            setCapStates(initialCapabilityStates(device.capabilities));
+            setReadCycle((count) => count + 1);
+          }}
         >
           {anyReading ? "Reading…" : "Refresh"}
         </button>

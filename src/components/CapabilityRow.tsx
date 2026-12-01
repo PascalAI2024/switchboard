@@ -25,12 +25,13 @@ interface CapabilityRowProps {
 interface RangeControlProps {
   capability: CapabilityView;
   value: number | null;
-  revision: number;
   disabled: boolean;
   onCommit: (nextValue: number) => void;
 }
 
-function RangeControl({ capability, value, revision, disabled, onCommit }: RangeControlProps) {
+// The draft state starts from `value`; the parent remounts this control (key = revision)
+// whenever a read or write settles, so the draft never has to be synced in an effect.
+function RangeControl({ capability, value, disabled, onCommit }: RangeControlProps) {
   const min = capability.min ?? 0;
   const max = capability.max ?? 100;
   const step = capability.step ?? 1;
@@ -43,11 +44,6 @@ function RangeControl({ capability, value, revision, disabled, onCommit }: Range
   useEffect(() => {
     commitRef.current = onCommit;
   }, [onCommit]);
-
-  useEffect(() => {
-    setDraftValue(value);
-    setInputText(value === null ? "" : String(value));
-  }, [value, revision]);
 
   useEffect(() => {
     const slider = sliderRef.current;
@@ -159,9 +155,9 @@ export function CapabilityRow({ capability, state, onWrite }: CapabilityRowProps
       case "range":
         return (
           <RangeControl
+            key={revision}
             capability={capability}
             value={value}
-            revision={revision}
             disabled={writing}
             onCommit={commit}
           />
@@ -213,9 +209,15 @@ export function CapabilityRow({ capability, state, onWrite }: CapabilityRowProps
               }
             }}
           >
-            {value === null ? <option value="" disabled>—</option> : null}
+            {value === null ? (
+              <option value="" disabled>
+                —
+              </option>
+            ) : null}
             {options.map((option) => (
-              <option key={option.value} value={String(option.value)}>{option.label}</option>
+              <option key={option.value} value={String(option.value)}>
+                {option.label}
+              </option>
             ))}
           </select>
         );
@@ -262,7 +264,11 @@ export function CapabilityRow({ capability, state, onWrite }: CapabilityRowProps
           />
         </div>
         <p className="provenance">{formatProvenance(provenance)}</p>
-        {error !== null ? <p className="cap-error" role="alert">{error}</p> : null}
+        {error !== null ? (
+          <p className="cap-error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
     </div>
   );
