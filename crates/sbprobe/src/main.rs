@@ -6,6 +6,7 @@
 
 mod ddc_cmd;
 mod module_cmd;
+mod openrgb_cmd;
 
 use std::fs::{self, File};
 use std::io::Write;
@@ -62,6 +63,13 @@ enum Command {
     Ddc {
         #[command(subcommand)]
         command: ddc_cmd::DdcCommand,
+    },
+    /// OpenRGB SDK lighting inspection, safe color writes, and profiles
+    Openrgb {
+        #[command(flatten)]
+        target: openrgb_cmd::OpenRgbArgs,
+        #[command(subcommand)]
+        command: openrgb_cmd::OpenRgbCommand,
     },
 }
 
@@ -325,6 +333,7 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         Command::Module { command } => module_cmd::run(command, cli.json),
         Command::Ddc { command } => ddc_cmd::run(command, cli.json),
+        Command::Openrgb { target, command } => openrgb_cmd::run(&target, command, cli.json),
     }
 }
 
