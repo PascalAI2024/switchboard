@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   DeviceView,
   HidDeviceInfo,
+  LightingControllerView,
+  LightingStatus,
   ModuleDiagnostic,
   MonitorState,
   MonitorView,
@@ -66,4 +68,24 @@ export function stopResident(): Promise<void> {
 
 export function setResidentAutostart(enabled: boolean): Promise<void> {
   return invoke<void>("set_resident_autostart", { enabled });
+}
+
+export function lightingStatus(): Promise<LightingStatus> {
+  return invoke<LightingStatus>("lighting_status");
+}
+
+export function setLightingColor(index: number, rgbHex: string): Promise<LightingControllerView> {
+  return invoke<LightingControllerView>("set_lighting_color", { index, rgbHex });
+}
+
+export function lightingProfiles(): Promise<string[]> {
+  return invoke<string[]>("lighting_profiles");
+}
+
+export function loadLightingProfile(name: string): Promise<void> {
+  return invoke<void>("load_lighting_profile", { name });
+}
+
+export function openOpenRgbDownload(): Promise<void> {
+  return invoke<void>("open_openrgb_download");
 }

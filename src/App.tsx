@@ -1,15 +1,30 @@
 import { useEffect, useRef, useState } from "react";
-import { listDevices, listDiagnostics, listMonitors } from "./lib/api";
+import {
+  lightingProfiles,
+  lightingStatus,
+  listDevices,
+  listDiagnostics,
+  listMonitors,
+  openOpenRgbDownload,
+} from "./lib/api";
 import { formatError, formatVidPid } from "./lib/capabilities";
+import { formatLightingRailMeta } from "./lib/lighting";
 import { formatAllMonitorsCount, formatMonitorRailMeta } from "./lib/monitors";
-import type { DeviceView, ModuleDiagnostic, MonitorView } from "./lib/types";
+import type {
+  DeviceView,
+  LightingControllerView,
+  LightingStatus,
+  ModuleDiagnostic,
+  MonitorView,
+} from "./lib/types";
 import { AllMonitorsPane } from "./components/AllMonitorsPane";
 import { DevicePane } from "./components/DevicePane";
+import { LightingPane } from "./components/LightingPane";
 import { MonitorPane } from "./components/MonitorPane";
 import { RawHidView } from "./components/RawHidView";
 import "./App.css";
 
-type ActiveView = "all-monitors" | "monitor" | "device" | "raw-hid";
+type ActiveView = "all-monitors" | "monitor" | "device" | "lighting" | "raw-hid";
 
 function App() {
   const [monitors, setMonitors] = useState<MonitorView[]>([]);
@@ -24,6 +39,14 @@ function App() {
   const [devicesError, setDevicesError] = useState<string | null>(null);
   const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null);
   const [deviceReloadKey, setDeviceReloadKey] = useState(0);
+
+  const [lighting, setLighting] = useState<LightingStatus | null>(null);
+  const [profiles, setProfiles] = useState<string[]>([]);
+  const [loadingLighting, setLoadingLighting] = useState(true);
+  const [lightingError, setLightingError] = useState<string | null>(null);
+  const [selectedLightingIndex, setSelectedLightingIndex] = useState<number | null>(null);
+  const [lightingReloadKey, setLightingReloadKey] = useState(0);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<ActiveView>("all-monitors");
   const userSelectedRef = useRef(false);
@@ -109,8 +132,58 @@ function App() {
     };
   }, [deviceReloadKey]);
 
+  useEffect(() => {
+    let stale = false;
+    lightingStatus()
+      .then((status) => {
+        if (stale) {
+          return;
+        }
+        setLighting(status);
+        setLightingError(null);
+        setSelectedLightingIndex((prev) => {
+          if (prev !== null && status.controllers.some((item) => item.index === prev)) {
+            return prev;
+          }
+          return status.controllers[0]?.index ?? null;
+        });
+        if (!status.running) {
+          setProfiles([]);
+          return;
+        }
+        return lightingProfiles()
+          .then((list) => {
+            if (!stale) {
+              setProfiles(list);
+            }
+          })
+          .catch(() => {
+            if (!stale) {
+              setProfiles([]);
+            }
+          });
+      })
+      .catch((err: unknown) => {
+        if (!stale) {
+          setLightingError(formatError(err));
+        }
+      })
+      .finally(() => {
+        if (!stale) {
+          setLoadingLighting(false);
+        }
+      });
+
+    return () => {
+      stale = true;
+    };
+  }, [lightingReloadKey]);
+
   const selectedMonitor = monitors.find((item) => item.id === selectedMonitorId) ?? null;
   const selectedDevice = devices.find((item) => item.key === selectedDeviceKey) ?? null;
+  const lightingControllers = lighting?.controllers ?? [];
+  const selectedLightingController =
+    lightingControllers.find((item) => item.index === selectedLightingIndex) ?? null;
   const allMonitorsKey = monitors.map((item) => `${item.id}:${item.ddc ? 1 : 0}`).join("|");
 
   function handleRefreshMonitors() {
@@ -123,6 +196,13 @@ function App() {
     setLoadingDevices(true);
     setDevicesError(null);
     setDeviceReloadKey((key) => key + 1);
+  }
+
+  function handleRefreshLighting() {
+    setLoadingLighting(true);
+    setLightingError(null);
+    setDownloadError(null);
+    setLightingReloadKey((key) => key + 1);
   }
 
   function handleSelectAllMonitors() {
@@ -140,6 +220,33 @@ function App() {
     userSelectedRef.current = true;
     setSelectedDeviceKey(key);
     setActiveView("device");
+  }
+
+  function handleSelectLighting(index: number) {
+    userSelectedRef.current = true;
+    setSelectedLightingIndex(index);
+    setActiveView("lighting");
+  }
+
+  function handleControllerUpdated(updated: LightingControllerView) {
+    setLighting((prev) => {
+      if (prev === null) {
+        return prev;
+      }
+      return {
+        ...prev,
+        controllers: prev.controllers.map((item) =>
+          item.index === updated.index ? updated : item,
+        ),
+      };
+    });
+  }
+
+  function handleInstallOpenRgb() {
+    setDownloadError(null);
+    void openOpenRgbDownload().catch((err: unknown) => {
+      setDownloadError(formatError(err));
+    });
   }
 
   function handleSelectRawHid() {
@@ -171,6 +278,40 @@ function App() {
       }
       return (
         <AllMonitorsPane key={allMonitorsKey} monitors={monitors} monitorsError={monitorsError} />
+      );
+    }
+
+    if (activeView === "lighting") {
+      if (selectedLightingController !== null) {
+        return (
+          <LightingPane
+            key={selectedLightingController.index}
+            controller={selectedLightingController}
+            profiles={profiles}
+            refreshing={loadingLighting}
+            onControllerUpdated={handleControllerUpdated}
+            onRefresh={handleRefreshLighting}
+          />
+        );
+      }
+      if (lighting !== null && !lighting.running) {
+        return (
+          <div className="empty-state">
+            <p className="empty-title">Lighting needs OpenRGB</p>
+            <p className="empty-detail">
+              Start OpenRGB with its SDK server enabled, or{" "}
+              <button type="button" className="link-btn" onClick={handleInstallOpenRgb}>
+                Install OpenRGB
+              </button>
+              .
+            </p>
+          </div>
+        );
+      }
+      return (
+        <div className="empty-state">
+          <p className="empty-title">No lighting controllers available</p>
+        </div>
       );
     }
 
@@ -325,6 +466,68 @@ function App() {
                   );
                 })}
               </ul>
+            ) : null}
+          </section>
+
+          <section className="rail-section" aria-labelledby="rail-lighting-heading">
+            <div className="rail-section-header">
+              <h2 id="rail-lighting-heading" className="section-label">
+                Lighting
+              </h2>
+              <button
+                type="button"
+                className="rail-action"
+                onClick={handleRefreshLighting}
+                disabled={loadingLighting}
+              >
+                {loadingLighting ? "…" : "Refresh"}
+              </button>
+            </div>
+            {lighting === null && loadingLighting ? (
+              <p className="rail-note muted">Checking OpenRGB…</p>
+            ) : lighting !== null && !lighting.running ? (
+              <p className="rail-note muted">
+                Lighting needs OpenRGB ·{" "}
+                <button type="button" className="link-btn" onClick={handleInstallOpenRgb}>
+                  Install OpenRGB
+                </button>
+              </p>
+            ) : lightingControllers.length > 0 ? (
+              <ul className="rail-list">
+                {lightingControllers.map((controller) => {
+                  const active =
+                    activeView === "lighting" && controller.index === selectedLightingIndex;
+                  return (
+                    <li key={controller.index}>
+                      <button
+                        type="button"
+                        className={active ? "rail-item rail-item-active" : "rail-item"}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => handleSelectLighting(controller.index)}
+                      >
+                        <span className="rail-item-name" title={controller.name}>
+                          {controller.name}
+                        </span>
+                        <span className="rail-item-meta mono">
+                          {formatLightingRailMeta(controller)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : lighting !== null ? (
+              <p className="rail-note muted">No lighting devices</p>
+            ) : null}
+            {lightingError !== null ? (
+              <p className="rail-note danger-text" role="alert">
+                {lightingError}
+              </p>
+            ) : null}
+            {downloadError !== null ? (
+              <p className="rail-note danger-text" role="alert">
+                {downloadError}
+              </p>
             ) : null}
           </section>
         </div>

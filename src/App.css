@@ -626,6 +626,45 @@ body {
   color: var(--muted);
 }
 
+/* Lighting color control */
+
+.color-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 92px;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.color-input {
+  width: 38px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background-color: var(--bg);
+  cursor: pointer;
+  transition: border-color var(--t);
+}
+
+.color-input:hover:not(:disabled),
+.color-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.color-input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* In-flight spinner */
 
 .spinner {
