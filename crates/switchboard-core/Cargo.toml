@@ -1,0 +1,11 @@
+[package]
+name = "switchboard-core"
+version = "0.1.0"
+description = "Switchboard hardware transport and device protocol core"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hidapi = "2.6.7"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
