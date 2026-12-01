@@ -87,7 +87,7 @@ export function consensusPercent(readings: ReadonlyArray<VcpValue | null>): numb
   for (const reading of readings) {
     const pct = valueToPercent(reading);
     if (pct === null) {
-      continue;
+      return null;
     }
     if (agreed === null) {
       agreed = pct;

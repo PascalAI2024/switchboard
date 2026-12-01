@@ -97,7 +97,9 @@ test("valueToPercent and consensusPercent handle scaling, bounds, and disagreeme
       { current: 80, max: 100 },
     ]),
   ).toBeNull();
-  expect(consensusPercent([{ current: 75, max: 100 }, null])).toBe(75);
+  // A monitor that could not be read is not evidence that it agrees.
+  expect(consensusPercent([{ current: 75, max: 100 }, null])).toBeNull();
+  expect(consensusPercent([{ current: 75, max: 100 }])).toBe(75);
 });
 
 test("formatAllMonitorsWriteSummary counts updated monitors", () => {

@@ -79,11 +79,14 @@ function applyConsensus(
     };
   }
 
-  const anyReported = readings.some((item) => valueToPercent(item) !== null);
+  const unread = readings.filter((item) => valueToPercent(item) === null).length;
   return {
     value: null,
     provenance: "unknown",
-    note: anyReported ? "monitors have different values" : null,
+    note:
+      unread > 0
+        ? `could not read ${unread} of ${readings.length} monitors`
+        : "monitors have different values",
     writing: false,
     error: null,
     skipped: [],
