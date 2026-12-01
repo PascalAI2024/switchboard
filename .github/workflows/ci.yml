@@ -55,5 +55,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Module schema and capture replay
+        run: cargo test -p switchboard-core --test modules --locked
+
       - name: Cargo test
         run: cargo test --workspace --locked

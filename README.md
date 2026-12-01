@@ -100,8 +100,8 @@ captures. The contributor's job collapses to following prompts on screen. Detail
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Revisit before external module contributions arrive
-([ADR-005](docs/DECISIONS.md)).
+MIT, see [LICENSE](LICENSE). It covers the engine, the app and the module registry alike, and
+contributions are accepted under it ([ADR-009](docs/DECISIONS.md)).
 
 ## Development
 
