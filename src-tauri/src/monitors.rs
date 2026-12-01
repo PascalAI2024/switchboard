@@ -104,7 +104,9 @@ pub fn validate_set_all_args(code: u8, percent: u16) -> Result<(), String> {
         ));
     }
     if percent > 100 {
-        return Err(format!("percentage value {percent} is out of range (expected 0..=100)"));
+        return Err(format!(
+            "percentage value {percent} is out of range (expected 0..=100)"
+        ));
     }
     Ok(())
 }
@@ -933,13 +935,22 @@ mod tests {
             cmds(01 02 03 07 0C E3 F3)\
             vcp(02 04 10 12 14(05 08 0B) 60(0F 11 12 1B) D6(01 04 05))\
             mswhql(1)mccs_ver(2.1))";
-        assert_eq!(parse_input_source_codes(lg_caps), vec![0x0F, 0x11, 0x12, 0x1B]);
+        assert_eq!(
+            parse_input_source_codes(lg_caps),
+            vec![0x0F, 0x11, 0x12, 0x1B]
+        );
 
         let spaced_and_lower = "(prot(monitor)vcp(10 12 60 (0f 11 0F 12)))";
-        assert_eq!(parse_input_source_codes(spaced_and_lower), vec![0x0F, 0x11, 0x12]);
+        assert_eq!(
+            parse_input_source_codes(spaced_and_lower),
+            vec![0x0F, 0x11, 0x12]
+        );
 
         let nested_60_in_other_code = "(prot(monitor)vcp(14(60 05) 60(11 12)))";
-        assert_eq!(parse_input_source_codes(nested_60_in_other_code), vec![0x11, 0x12]);
+        assert_eq!(
+            parse_input_source_codes(nested_60_in_other_code),
+            vec![0x11, 0x12]
+        );
 
         let outside_vcp = "(prot(monitor)vcp(10 12)model(60(01 02)))";
         assert!(parse_input_source_codes(outside_vcp).is_empty());
@@ -1035,8 +1046,9 @@ mod tests {
         ];
 
         let mut writes: Vec<(String, u8, u16)> = Vec::new();
-        let mut lg_val = 40u16;
-        let mut dell_val = 80u16;
+        // Cells: the read and write closures both see the simulated monitor values.
+        let lg_val = std::cell::Cell::new(40u16);
+        let dell_val = std::cell::Cell::new(80u16);
 
         let report = set_all_monitors_with(
             VCP_BRIGHTNESS,
@@ -1046,11 +1058,11 @@ mod tests {
                 assert_eq!(code, VCP_BRIGHTNESS);
                 match id {
                     "GSM778B-1" => Ok(VcpValue {
-                        current: lg_val,
+                        current: lg_val.get(),
                         max: 100,
                     }),
                     "DEL40BB-2" => Ok(VcpValue {
-                        current: dell_val,
+                        current: dell_val.get(),
                         max: 255,
                     }),
                     "AOC002A-3" => Err(DdcError::Win32 {
@@ -1065,11 +1077,11 @@ mod tests {
                 writes.push((id.to_owned(), code, target));
                 match id {
                     "GSM778B-1" => {
-                        lg_val = target;
+                        lg_val.set(target);
                         Ok(())
                     }
                     "DEL40BB-2" => {
-                        dell_val = target;
+                        dell_val.set(target);
                         Err(DdcError::Win32 {
                             op: "SetVCPFeature",
                             source: io::Error::other("monitor busy"),

@@ -85,8 +85,18 @@ test("valueToPercent and consensusPercent handle scaling, bounds, and disagreeme
   expect(valueToPercent({ current: 150, max: 100 })).toBe(100);
 
   expect(consensusPercent([null, null])).toBeNull();
-  expect(consensusPercent([{ current: 50, max: 100 }, { current: 128, max: 255 }])).toBe(50);
-  expect(consensusPercent([{ current: 40, max: 100 }, { current: 80, max: 100 }])).toBeNull();
+  expect(
+    consensusPercent([
+      { current: 50, max: 100 },
+      { current: 128, max: 255 },
+    ]),
+  ).toBe(50);
+  expect(
+    consensusPercent([
+      { current: 40, max: 100 },
+      { current: 80, max: 100 },
+    ]),
+  ).toBeNull();
   expect(consensusPercent([{ current: 75, max: 100 }, null])).toBe(75);
 });
 
