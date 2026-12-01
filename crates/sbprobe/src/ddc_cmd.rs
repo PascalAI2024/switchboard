@@ -458,8 +458,7 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
     write_and_fsync_state_file(params.state_file, &state)?;
 
     // 3. Write target value to every monitor; on partial failure, immediately restore written ones.
-    let mut written_count = 0usize;
-    for (monitor, _) in &originals {
+    for (written_count, (monitor, _)) in originals.iter().enumerate() {
         if let Err(err) = ddc::set_vcp(&monitor.id, params.code, params.value) {
             let mut rollback_errs = Vec::new();
             for (prev_mon, prev_orig) in &originals[..written_count] {
@@ -482,7 +481,6 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
                 &format!("{base}; rollback errors: {}", rollback_errs.join("; ")),
             ));
         }
-        written_count += 1;
     }
 
     // 4. Wait 100 ms.
@@ -611,7 +609,10 @@ fn cmd_restore(state_file: &Path, json: bool) -> Result<(), String> {
         .map_err(|e| format!("failed to parse state file '{}': {e}", state_file.display()))?;
 
     if state.entries.is_empty() {
-        return Err(format!("state file '{}' contains no entries", state_file.display()));
+        return Err(format!(
+            "state file '{}' contains no entries",
+            state_file.display()
+        ));
     }
 
     let mut outputs: Vec<RestoreEntryOutput> = Vec::with_capacity(state.entries.len());
@@ -864,8 +865,8 @@ fn parse_u16(s: &str) -> Result<u16, String> {
 mod tests {
     use clap::Parser;
 
-    use crate::{Cli, Command};
     use super::*;
+    use crate::{Cli, Command};
 
     fn sample_monitors() -> Vec<MonitorInfo> {
         vec![
@@ -920,7 +921,10 @@ mod tests {
                 .name,
             "DELL S2715H"
         );
-        assert_eq!(resolve_monitor("0", &monitors).unwrap().name, "LG ULTRAGEAR");
+        assert_eq!(
+            resolve_monitor("0", &monitors).unwrap().name,
+            "LG ULTRAGEAR"
+        );
         assert_eq!(resolve_monitor("1", &monitors).unwrap().name, "DELL S2715H");
         assert!(resolve_monitor("2", &monitors).is_err());
         assert!(resolve_monitor("NOPE-1", &monitors).is_err());
@@ -931,9 +935,7 @@ mod tests {
         assert!(Cli::try_parse_from(["sbprobe", "ddc", "list"]).is_ok());
         assert!(Cli::try_parse_from(["sbprobe", "ddc", "list", "--json"]).is_ok());
         assert!(Cli::try_parse_from(["sbprobe", "ddc", "get", "0", "0x10"]).is_ok());
-        assert!(
-            Cli::try_parse_from(["sbprobe", "ddc", "get", "GSM778B-1", "brightness"]).is_ok()
-        );
+        assert!(Cli::try_parse_from(["sbprobe", "ddc", "get", "GSM778B-1", "brightness"]).is_ok());
 
         let parsed_set = Cli::try_parse_from([
             "sbprobe",
