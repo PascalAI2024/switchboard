@@ -7,6 +7,7 @@
 //! incoming traffic so concurrent vendor software (such as Logitech G HUB) and
 //! asynchronous device notifications on the same handle are safely ignored.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -519,6 +520,86 @@ impl Transport for HidApiTransport {
     }
 }
 
+/// One frame captured by [`RecordingTransport`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedFrame {
+    pub is_out: bool,
+    pub data: Vec<u8>,
+}
+
+/// Group of frames recorded under a single action label by [`RecordingTransport`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedStep {
+    pub action: String,
+    pub frames: Vec<RecordedFrame>,
+}
+
+/// Pass-through [`Transport`] wrapper that records every sent and received frame,
+/// grouped by action label, without altering the underlying transport's behavior.
+#[derive(Debug)]
+pub struct RecordingTransport<T> {
+    inner: T,
+    steps: RefCell<Vec<RecordedStep>>,
+}
+
+impl<T> RecordingTransport<T> {
+    pub fn new(inner: T) -> Self {
+        Self {
+            inner,
+            steps: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Start recording subsequent frames under a new action label.
+    pub fn begin_step(&self, action: impl Into<String>) {
+        self.steps.borrow_mut().push(RecordedStep {
+            action: action.into(),
+            frames: Vec::new(),
+        });
+    }
+
+    /// Snapshot all recorded steps so far.
+    pub fn steps(&self) -> Vec<RecordedStep> {
+        self.steps.borrow().clone()
+    }
+
+    pub fn into_inner(self) -> T {
+        self.inner
+    }
+
+    fn record(&self, is_out: bool, bytes: &[u8]) {
+        let mut steps = self.steps.borrow_mut();
+        if steps.is_empty() {
+            steps.push(RecordedStep {
+                action: "unlabeled".to_owned(),
+                frames: Vec::new(),
+            });
+        }
+        if let Some(current) = steps.last_mut() {
+            current.frames.push(RecordedFrame {
+                is_out,
+                data: bytes.to_vec(),
+            });
+        }
+    }
+}
+
+impl<T: Transport> Transport for RecordingTransport<T> {
+    fn write(&self, data: &[u8]) -> Result<(), HidppError> {
+        self.inner.write(data)?;
+        self.record(true, data);
+        Ok(())
+    }
+
+    fn read_timeout(&self, buf: &mut [u8], ms: i32) -> Result<usize, HidppError> {
+        let n = self.inner.read_timeout(buf, ms)?;
+        if n > 0 {
+            self.record(false, &buf[..n]);
+        }
+        Ok(n)
+    }
+}
+
 /// Select the HID++ long-report collection (`usage_page == 0xFF00, usage == 0x0002`)
 /// for a given `(vid, pid)` from an enumerated device list.
 ///
@@ -922,7 +1003,16 @@ impl<T: Transport> Client<T> {
     /// Query the number of adjustable DPI sensors (`0x2201` function 0).
     pub fn dpi_sensor_count(&self, device_index: u8) -> Result<u8, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
-        let reply = self.request(device_index, feat_idx, 0, &[])?;
+        self.dpi_sensor_count_at(device_index, feat_idx)
+    }
+
+    /// Query the number of adjustable DPI sensors using a pre-resolved feature index.
+    pub fn dpi_sensor_count_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+    ) -> Result<u8, HidppError> {
+        let reply = self.request(device_index, feature_index, 0, &[])?;
         reply.params.first().copied().ok_or_else(|| {
             HidppError::InvalidResponse("AdjustableDPI::getSensorCount reply empty".to_owned())
         })
@@ -931,7 +1021,17 @@ impl<T: Transport> Client<T> {
     /// Query the advertised DPI values/ranges for `sensor_index` (`0x2201` function 1).
     pub fn get_dpi_list(&self, device_index: u8, sensor_index: u8) -> Result<DpiList, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
-        let reply = self.request(device_index, feat_idx, 1, &[sensor_index])?;
+        self.get_dpi_list_at(device_index, feat_idx, sensor_index)
+    }
+
+    /// Query the advertised DPI values/ranges using a pre-resolved feature index.
+    pub fn get_dpi_list_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+        sensor_index: u8,
+    ) -> Result<DpiList, HidppError> {
+        let reply = self.request(device_index, feature_index, 1, &[sensor_index])?;
         // params[0] echoes the sensor index; the DPI list starts at params[1].
         decode_dpi_list(reply.params.get(1..).unwrap_or_default())
     }
@@ -939,7 +1039,17 @@ impl<T: Transport> Client<T> {
     /// Read the current (and default, if reported) DPI for `sensor_index` (`0x2201` function 2).
     pub fn get_dpi(&self, device_index: u8, sensor_index: u8) -> Result<SensorDpi, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
-        let reply = self.request(device_index, feat_idx, 2, &[sensor_index])?;
+        self.get_dpi_at(device_index, feat_idx, sensor_index)
+    }
+
+    /// Read the current DPI for `sensor_index` using a pre-resolved feature index.
+    pub fn get_dpi_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+        sensor_index: u8,
+    ) -> Result<SensorDpi, HidppError> {
+        let reply = self.request(device_index, feature_index, 2, &[sensor_index])?;
         if reply.params.len() < 3 {
             return Err(HidppError::InvalidResponse(
                 "AdjustableDPI::getSensorDpi reply too short".to_owned(),
@@ -961,15 +1071,35 @@ impl<T: Transport> Client<T> {
     /// Set the active DPI for `sensor_index` (`0x2201` function 3).
     pub fn set_dpi(&self, device_index: u8, sensor_index: u8, dpi: u16) -> Result<(), HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_ADJUSTABLE_DPI)?;
+        self.set_dpi_at(device_index, feat_idx, sensor_index, dpi)
+    }
+
+    /// Set the active DPI for `sensor_index` using a pre-resolved feature index.
+    pub fn set_dpi_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+        sensor_index: u8,
+        dpi: u16,
+    ) -> Result<(), HidppError> {
         let [hi, lo] = dpi.to_be_bytes();
-        let _ = self.request(device_index, feat_idx, 3, &[sensor_index, hi, lo])?;
+        let _ = self.request(device_index, feature_index, 3, &[sensor_index, hi, lo])?;
         Ok(())
     }
 
     /// Query the supported polling intervals in milliseconds (`0x8060` function 0).
     pub fn get_report_rate_list(&self, device_index: u8) -> Result<Vec<u8>, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_REPORT_RATE)?;
-        let reply = self.request(device_index, feat_idx, 0, &[])?;
+        self.get_report_rate_list_at(device_index, feat_idx)
+    }
+
+    /// Query the supported polling intervals using a pre-resolved feature index.
+    pub fn get_report_rate_list_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+    ) -> Result<Vec<u8>, HidppError> {
+        let reply = self.request(device_index, feature_index, 0, &[])?;
         let mask = reply.params.first().copied().ok_or_else(|| {
             HidppError::InvalidResponse("ReportRate::getReportRateList reply empty".to_owned())
         })?;
@@ -979,7 +1109,16 @@ impl<T: Transport> Client<T> {
     /// Read the current polling interval in milliseconds (`0x8060` function 1).
     pub fn get_report_rate(&self, device_index: u8) -> Result<u8, HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_REPORT_RATE)?;
-        let reply = self.request(device_index, feat_idx, 1, &[])?;
+        self.get_report_rate_at(device_index, feat_idx)
+    }
+
+    /// Read the current polling interval using a pre-resolved feature index.
+    pub fn get_report_rate_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+    ) -> Result<u8, HidppError> {
+        let reply = self.request(device_index, feature_index, 1, &[])?;
         reply.params.first().copied().ok_or_else(|| {
             HidppError::InvalidResponse("ReportRate::getReportRate reply empty".to_owned())
         })
@@ -988,7 +1127,17 @@ impl<T: Transport> Client<T> {
     /// Set the polling interval in milliseconds (`0x8060` function 2).
     pub fn set_report_rate(&self, device_index: u8, interval_ms: u8) -> Result<(), HidppError> {
         let feat_idx = self.require_feature(device_index, FEATURE_REPORT_RATE)?;
-        let _ = self.request(device_index, feat_idx, 2, &[interval_ms])?;
+        self.set_report_rate_at(device_index, feat_idx, interval_ms)
+    }
+
+    /// Set the polling interval using a pre-resolved feature index.
+    pub fn set_report_rate_at(
+        &self,
+        device_index: u8,
+        feature_index: u8,
+        interval_ms: u8,
+    ) -> Result<(), HidppError> {
+        let _ = self.request(device_index, feature_index, 2, &[interval_ms])?;
         Ok(())
     }
 
@@ -1000,7 +1149,6 @@ impl<T: Transport> Client<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
     use std::collections::VecDeque;
 
     use super::*;
@@ -1396,5 +1544,46 @@ mod tests {
         assert_eq!(known_feature_name(0x1B04), Some("ReprogControlsV4"));
         assert_eq!(known_feature_name(0x00C2), Some("DFUControl"));
         assert_eq!(known_feature_name(0xBEEF), None);
+    }
+
+    #[test]
+    fn recording_transport_groups_frames_by_step() {
+        let root_reply = encode_long(1, 0, 0, SW_ID, &[0x07, 0x00, 0x02])
+            .unwrap()
+            .to_vec();
+        let dpi_reply = encode_long(1, 7, 2, SW_ID, &[0x00, 0x03, 0x20])
+            .unwrap()
+            .to_vec();
+
+        let recorder = RecordingTransport::new(FakeTransport::with_reads(vec![
+            root_reply.clone(),
+            dpi_reply.clone(),
+        ]));
+        let client = Client::new(recorder);
+
+        client.transport().begin_step("session");
+        let feat = client
+            .get_feature(1, FEATURE_ADJUSTABLE_DPI)
+            .unwrap()
+            .unwrap();
+        assert_eq!(feat, 7);
+
+        client.transport().begin_step("read dpi");
+        let reading = client.get_dpi_at(1, feat, 0).unwrap();
+        assert_eq!(reading.dpi, 800);
+
+        let steps = client.transport().steps();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].action, "session");
+        assert_eq!(steps[0].frames.len(), 2);
+        assert!(steps[0].frames[0].is_out);
+        assert!(!steps[0].frames[1].is_out);
+        assert_eq!(steps[0].frames[1].data, root_reply);
+
+        assert_eq!(steps[1].action, "read dpi");
+        assert_eq!(steps[1].frames.len(), 2);
+        assert!(steps[1].frames[0].is_out);
+        assert!(!steps[1].frames[1].is_out);
+        assert_eq!(steps[1].frames[1].data, dpi_reply);
     }
 }
