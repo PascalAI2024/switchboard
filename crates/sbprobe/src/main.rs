@@ -4,6 +4,8 @@
 //! Plain text by default; pass `--json` for machine-readable output.
 //! Serial numbers are never read, stored, or printed.
 
+mod ddc_cmd;
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -47,6 +49,11 @@ enum Command {
     Hidpp {
         #[command(subcommand)]
         command: HidppCommand,
+    },
+    /// DDC/CI monitor inspection and safe test writes
+    Ddc {
+        #[command(subcommand)]
+        command: ddc_cmd::DdcCommand,
     },
 }
 
@@ -280,6 +287,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 timeout_ms,
             } => cmd_hidpp_restore(&state_file, timeout_ms, cli.json),
         },
+        Command::Ddc { command } => ddc_cmd::run(command, cli.json),
     }
 }
 
