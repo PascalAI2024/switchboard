@@ -121,19 +121,3 @@ early, so scope claims stay honest.
 **Decision.** Do not add `ddc-hi` (or `winapi` / `windows-sys` for DDC/CI). Call Win32 directly from `switchboard-core::ddc` using hand-written `unsafe extern "system"` declarations linked against `dxva2`, `user32`, and `advapi32`, gated behind `#[cfg(windows)]`. Parse the 128-byte EDID base block in pure Rust (discarding serial strings from tag `0xFF`), release physical monitor handles through an RAII `DestroyPhysicalMonitors` guard, and return `CoreError::Unsupported` from the public DDC functions on non-Windows targets so the workspace still compiles and runs unit tests everywhere.
 
 **Consequences.** Zero new crate dependencies and zero `winapi 0.3` / `nvapi` bloat in `switchboard-core`; EDID names and stable `<pnp><product_code>-<instance>` IDs work across all GPUs (not just NVIDIA). Cost: we own ~11 FFI function declarations and four `#[repr(C)]` struct definitions (`Rect`, `MonitorInfoExW`, `DisplayDeviceW`, `PhysicalMonitor`), all locked against Windows SDK layouts with unit-tested struct sizes.
-
----
-
-## ADR-009 — Licence checkpoint resolved: MIT for engine and registry
-
-**Context.** ADR-005 set a hard checkpoint: re-decide MIT, GPL or split licensing before
-the first external module contribution is merged (PLAN P5.1). No external module PR exists
-yet, so the checkpoint is still ahead of that merge.
-
-**Decision.** The owner chose MIT (2026-12-01). One licence covers the whole repository:
-the engine, the app, `modules/`, `captures/` and `schema/`. There is no split licence.
-
-**Consequences.** ADR-005's checkpoint is closed. Contributors license their work under
-MIT, and the pull request template says so. Changing the licence later needs every
-contributor's agreement, so a future change would be decided as a new ADR before it is
-made.

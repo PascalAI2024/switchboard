@@ -18,5 +18,5 @@ Delete this section if the PR adds or changes no file under `modules/` or `captu
 
 ## Licence
 
-By opening this PR you agree that your contribution is licensed under the MIT licence of
-this repository (ADR-005).
+By opening this PR you agree that your contribution is licensed under this repository's MIT
+licence (see LICENSE).
