@@ -97,16 +97,26 @@ fn logitech_send_templates_render_byte_exact() {
     assert_eq!(vars.get("device_index"), Some(&1));
 
     // Session step 0: IRoot::getFeature(0x2201 AdjustableDPI)
-    let dpi_feat_req = render(&m.session[0].send, &vars, len, m.session[0].checksum.as_ref())
-        .expect("dpi_feature session template should render");
+    let dpi_feat_req = render(
+        &m.session[0].send,
+        &vars,
+        len,
+        m.session[0].checksum.as_ref(),
+    )
+    .expect("dpi_feature session template should render");
     let expected_dpi_feat = encode_long(1, 0x00, 0, SW_ID, &[0x22, 0x01, 0x00])
         .unwrap()
         .to_vec();
     assert_eq!(dpi_feat_req, expected_dpi_feat);
 
     // Session step 1: IRoot::getFeature(0x8060 ReportRate)
-    let rate_feat_req = render(&m.session[1].send, &vars, len, m.session[1].checksum.as_ref())
-        .expect("rate_feature session template should render");
+    let rate_feat_req = render(
+        &m.session[1].send,
+        &vars,
+        len,
+        m.session[1].checksum.as_ref(),
+    )
+    .expect("rate_feature session template should render");
     let expected_rate_feat = encode_long(1, 0x00, 0, SW_ID, &[0x80, 0x60, 0x00])
         .unwrap()
         .to_vec();
@@ -324,16 +334,18 @@ fn hidpp_client_trace_replays_against_logitech_module() {
 fn replays_all_committed_captures_against_their_modules() {
     let root = workspace_root();
     let captures_dir = root.join("captures");
-    if !captures_dir.is_dir() {
-        return;
-    }
+    assert!(
+        captures_dir.is_dir(),
+        "captures/ is missing: every module needs replay evidence"
+    );
 
     let mut capture_files = Vec::new();
     collect_json_files(&captures_dir, &mut capture_files);
     capture_files.sort();
-    if capture_files.is_empty() {
-        return;
-    }
+    assert!(
+        !capture_files.is_empty(),
+        "captures/ holds no capture: replay evidence must not pass vacuously"
+    );
 
     let registry =
         Registry::load_dir(root.join("modules")).expect("Registry::load_dir should succeed");

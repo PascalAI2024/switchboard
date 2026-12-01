@@ -877,10 +877,7 @@ fn run_hidpp_rate_set(
     write_and_fsync_state_file(state_file, &state)?;
 
     // 4. Write new report rate.
-    session
-        .client
-        .transport()
-        .begin_step(rate_write_action(ms));
+    session.client.transport().begin_step(rate_write_action(ms));
     session
         .client
         .set_report_rate_at(target.index, feat_idx, ms)

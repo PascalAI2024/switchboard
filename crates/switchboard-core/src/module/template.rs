@@ -355,7 +355,10 @@ mod tests {
     #[test]
     fn parses_reply_values() {
         let frame = [0x11, 0x01, 0x07, 0x2B, 0x00, 0x06, 0x40, 0x00];
-        assert_eq!(parse_reply_value(&frame, 5, ValueType::U16be).unwrap(), 1600);
+        assert_eq!(
+            parse_reply_value(&frame, 5, ValueType::U16be).unwrap(),
+            1600
+        );
         assert_eq!(parse_reply_value(&frame, 2, ValueType::U8).unwrap(), 7);
         assert!(parse_reply_value(&frame, 7, ValueType::U16be).is_err());
     }

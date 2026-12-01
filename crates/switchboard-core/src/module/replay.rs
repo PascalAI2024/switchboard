@@ -166,7 +166,10 @@ pub fn load_capture(json: &str) -> Result<Capture, ModuleError> {
 pub fn load_capture_file(path: impl AsRef<Path>) -> Result<Capture, ModuleError> {
     let path = path.as_ref();
     let raw = fs::read_to_string(path).map_err(|err| {
-        ModuleError::Io(format!("failed to read capture '{}': {err}", path.display()))
+        ModuleError::Io(format!(
+            "failed to read capture '{}': {err}",
+            path.display()
+        ))
     })?;
     load_capture(&raw)
 }
@@ -200,7 +203,7 @@ pub fn parse_hex(raw: &str) -> Result<Vec<u8>, ModuleError> {
         )));
     }
     let mut out = Vec::with_capacity(compact.len() / 2);
-    for chunk in compact.as_bytes().chunks_exact(2) {
+    for chunk in compact.as_bytes().as_chunks::<2>().0 {
         let pair = std::str::from_utf8(chunk).map_err(|err| {
             ModuleError::Template(format!("invalid UTF-8 in hex string '{raw}': {err}"))
         })?;

@@ -435,11 +435,7 @@ fn state_device_from_info(info: &HidDeviceInfo) -> ModuleStateDevice {
     }
 }
 
-fn write_pretty_json_file<T: Serialize>(
-    path: &Path,
-    value: &T,
-    label: &str,
-) -> Result<(), String> {
+fn write_pretty_json_file<T: Serialize>(path: &Path, value: &T, label: &str) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|e| {
             format!(
@@ -482,7 +478,6 @@ fn parse_i64(s: &str) -> Result<i64, String> {
 mod tests {
     use clap::Parser;
 
-    use super::*;
     use crate::Cli;
 
     #[test]
@@ -526,18 +521,8 @@ mod tests {
         );
         assert!(
             Cli::try_parse_from([
-                "sbprobe",
-                "hidpp",
-                "dpi",
-                "get",
-                "--vid",
-                "0x046d",
-                "--pid",
-                "0xc547",
-                "--index",
-                "1",
-                "--trace",
-                "cap.json",
+                "sbprobe", "hidpp", "dpi", "get", "--vid", "0x046d", "--pid", "0xc547", "--index",
+                "1", "--trace", "cap.json",
             ])
             .is_ok()
         );
@@ -563,18 +548,8 @@ mod tests {
         );
         assert!(
             Cli::try_parse_from([
-                "sbprobe",
-                "hidpp",
-                "rate",
-                "get",
-                "--vid",
-                "0x046d",
-                "--pid",
-                "0xc547",
-                "--index",
-                "1",
-                "--trace",
-                "cap.json",
+                "sbprobe", "hidpp", "rate", "get", "--vid", "0x046d", "--pid", "0xc547", "--index",
+                "1", "--trace", "cap.json",
             ])
             .is_ok()
         );

@@ -277,25 +277,13 @@ pub struct MatchSpec {
     pub vendor_id: u16,
     #[serde(with = "hex_u16")]
     pub product_id: u16,
-    #[serde(
-        default,
-        with = "opt_hex_u16",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "opt_hex_u16", skip_serializing_if = "Option::is_none")]
     pub usage_page: Option<u16>,
-    #[serde(
-        default,
-        with = "opt_hex_u16",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "opt_hex_u16", skip_serializing_if = "Option::is_none")]
     pub usage: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<i32>,
-    #[serde(
-        default,
-        with = "opt_hex_u16",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "opt_hex_u16", skip_serializing_if = "Option::is_none")]
     pub release_number: Option<u16>,
 }
 
@@ -542,8 +530,7 @@ impl CapabilitySpec {
                 if values.iter().any(|entry| entry.value == value) {
                     Ok(())
                 } else {
-                    let allowed: Vec<String> =
-                        values.iter().map(|e| e.value.to_string()).collect();
+                    let allowed: Vec<String> = values.iter().map(|e| e.value.to_string()).collect();
                     Err(ModuleError::InvalidValue {
                         capability: cap_name.to_owned(),
                         value,
