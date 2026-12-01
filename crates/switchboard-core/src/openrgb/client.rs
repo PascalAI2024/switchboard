@@ -200,7 +200,8 @@ impl Client {
         }
 
         Err(OpenRgbError::Protocol(format!(
-            "exceeded {MAX_SKIPPED_NOTIFICATIONS} skipped notifications waiting for packet id {expected_packet_id}"
+            "exceeded {MAX_SKIPPED_NOTIFICATIONS} skipped notifications \
+             waiting for packet id {expected_packet_id}"
         )))
     }
 }
@@ -331,6 +332,11 @@ mod tests {
         payload
     }
 
+    fn send_reply(stream: &mut TcpStream, device_id: u32, packet_id: u32, payload: &[u8]) {
+        let resp = encode_packet(device_id, packet_id, payload).unwrap();
+        stream.write_all(&resp).unwrap();
+    }
+
     fn spawn_fake_server(
         server_version: u32,
         controller_payload: Vec<u8>,
@@ -368,40 +374,28 @@ mod tests {
 
                 match header.packet_id {
                     PACKET_ID_REQUEST_PROTOCOL_VERSION => {
-                        let resp = encode_packet(
-                            0,
-                            PACKET_ID_REQUEST_PROTOCOL_VERSION,
-                            &encode_u32(server_version),
-                        )
-                        .unwrap();
-                        stream.write_all(&resp).unwrap();
+                        let ver = encode_u32(server_version);
+                        send_reply(&mut stream, 0, PACKET_ID_REQUEST_PROTOCOL_VERSION, &ver);
                     }
                     PACKET_ID_REQUEST_CONTROLLER_COUNT => {
-                        let resp = encode_packet(
-                            0,
-                            PACKET_ID_REQUEST_CONTROLLER_COUNT,
-                            &encode_u32(1),
-                        )
-                        .unwrap();
-                        stream.write_all(&resp).unwrap();
+                        let count = encode_u32(1);
+                        send_reply(&mut stream, 0, PACKET_ID_REQUEST_CONTROLLER_COUNT, &count);
                     }
                     PACKET_ID_REQUEST_CONTROLLER_DATA => {
-                        let resp = encode_packet(
+                        send_reply(
+                            &mut stream,
                             header.device_id,
                             PACKET_ID_REQUEST_CONTROLLER_DATA,
                             &controller_payload,
-                        )
-                        .unwrap();
-                        stream.write_all(&resp).unwrap();
+                        );
                     }
                     PACKET_ID_PROFILEMANAGER_GET_PROFILE_LIST => {
-                        let resp = encode_packet(
+                        send_reply(
+                            &mut stream,
                             0,
                             PACKET_ID_PROFILEMANAGER_GET_PROFILE_LIST,
                             &profiles_payload,
-                        )
-                        .unwrap();
-                        stream.write_all(&resp).unwrap();
+                        );
                     }
                     PACKET_ID_SET_CLIENT_NAME
                     | PACKET_ID_RGBCONTROLLER_SETCUSTOMMODE
@@ -441,13 +435,15 @@ mod tests {
         assert!(!format!("{ctrl:?}").contains("SECRET-MOUSE-SERIAL"));
 
         // Mismatched LED color count fails before sending SETCUSTOMMODE / UPDATELEDS.
-        let mismatch = client.set_controller_colors(0, &[Rgb::new(0xFF, 0x00, 0x00)]);
+        let mismatch = client
+            .set_controller_colors(0, &[Rgb::new(0xFF, 0x00, 0x00)])
+            .unwrap_err();
         assert!(matches!(
             mismatch,
-            Err(OpenRgbError::ColorCountMismatch {
+            OpenRgbError::ColorCountMismatch {
                 expected: 2,
-                actual: 1
-            })
+                actual: 1,
+            }
         ));
 
         let new_colors = [Rgb::new(0xAA, 0xBB, 0xCC), Rgb::new(0x11, 0x22, 0x33)];
@@ -460,6 +456,8 @@ mod tests {
         drop(client);
         let sent = handle.join().expect("fake server exited cleanly");
 
+        // Exact UPDATELEDS payload: data_size=14, num_colors=2, two [R,G,B,0] entries.
+        let expected_update_leds = [14, 0, 0, 0, 2, 0, 0xAA, 0xBB, 0xCC, 0x00, 0x11, 0x22, 0x33, 0];
         let expected = vec![
             // 1. Negotiate protocol version (client max = 4)
             encode_packet(0, PACKET_ID_REQUEST_PROTOCOL_VERSION, &4u32.to_le_bytes()).unwrap(),
@@ -476,17 +474,7 @@ mod tests {
             // 7. Set custom mode before updating LEDs
             encode_packet(0, PACKET_ID_RGBCONTROLLER_SETCUSTOMMODE, &[]).unwrap(),
             // 8. Update LEDs with exact RGB0 wire layout
-            encode_packet(
-                0,
-                PACKET_ID_RGBCONTROLLER_UPDATELEDS,
-                &[
-                    14, 0, 0, 0, // data_size
-                    2, 0, // num_colors
-                    0xAA, 0xBB, 0xCC, 0x00, // LED 0
-                    0x11, 0x22, 0x33, 0x00, // LED 1
-                ],
-            )
-            .unwrap(),
+            encode_packet(0, PACKET_ID_RGBCONTROLLER_UPDATELEDS, &expected_update_leds).unwrap(),
             // 9. Request profile list
             encode_packet(0, PACKET_ID_PROFILEMANAGER_GET_PROFILE_LIST, &[]).unwrap(),
             // 10. Load profile "Night\0"
@@ -514,21 +502,23 @@ mod tests {
             Client::connect("127.0.0.1", port, Duration::from_secs(2)).expect("connect");
         assert_eq!(client.protocol_version(), 1);
 
+        let list_err = client.profile_list().unwrap_err();
         assert!(matches!(
-            client.profile_list(),
-            Err(OpenRgbError::UnsupportedOperation {
+            list_err,
+            OpenRgbError::UnsupportedOperation {
                 required: 2,
                 negotiated: 1,
                 ..
-            })
+            }
         ));
+        let load_err = client.load_profile("Night").unwrap_err();
         assert!(matches!(
-            client.load_profile("Night"),
-            Err(OpenRgbError::UnsupportedOperation {
+            load_err,
+            OpenRgbError::UnsupportedOperation {
                 required: 2,
                 negotiated: 1,
                 ..
-            })
+            }
         ));
 
         drop(client);

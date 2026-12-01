@@ -744,14 +744,10 @@ mod tests {
     fn encodes_update_leds_with_data_size_count_and_rgb0_order() {
         let colors = [Rgb::new(0x12, 0x34, 0x56), Rgb::new(0xAB, 0xCD, 0xEF)];
         let encoded = encode_update_leds(&colors).unwrap();
+        // data_size (14 LE), num_colors (2 LE), LED 0 (R,G,B,0), LED 1 (R,G,B,0)
         assert_eq!(
             encoded,
-            vec![
-                14, 0, 0, 0, // data_size = 4 + 2 + 8 = 14
-                2, 0, // num_colors = 2
-                0x12, 0x34, 0x56, 0x00, // LED 0
-                0xAB, 0xCD, 0xEF, 0x00, // LED 1
-            ]
+            vec![14, 0, 0, 0, 2, 0, 0x12, 0x34, 0x56, 0x00, 0xAB, 0xCD, 0xEF, 0x00]
         );
     }
 
@@ -782,10 +778,7 @@ mod tests {
     #[test]
     fn parses_and_formats_rgb_hex() {
         assert_eq!(Rgb::from_hex("1a2B3c").unwrap(), Rgb::new(0x1A, 0x2B, 0x3C));
-        assert_eq!(
-            Rgb::from_hex("#ff0088").unwrap(),
-            Rgb::new(0xFF, 0x00, 0x88)
-        );
+        assert_eq!(Rgb::from_hex("#ff0088").unwrap(), Rgb::new(0xFF, 0x00, 0x88));
         assert_eq!(Rgb::new(0x0A, 0xBC, 0x05).to_hex(), "#0ABC05");
         assert_eq!(Rgb::new(0x0A, 0xBC, 0x05).to_hex_plain(), "0ABC05");
         assert!(Rgb::from_hex("#FFF").is_err());
