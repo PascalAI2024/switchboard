@@ -397,7 +397,10 @@ mod tests {
         let up = parse_hotkey("Ctrl+Alt+Up").unwrap();
         assert_eq!(up.modifiers, MOD_CONTROL | MOD_ALT);
         assert_eq!(up.vk, VK_UP);
-        assert_eq!(up.registration_modifiers(), MOD_CONTROL | MOD_ALT | MOD_NOREPEAT);
+        assert_eq!(
+            up.registration_modifiers(),
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT
+        );
 
         let fine = parse_hotkey("  ctrl + alt + shift + down  ").unwrap();
         assert_eq!(fine.modifiers, MOD_CONTROL | MOD_ALT | MOD_SHIFT);
@@ -472,7 +475,10 @@ mod tests {
             "Ctrl+Space",
             "Meta+Unknown",
         ] {
-            assert!(parse_hotkey(bad).is_err(), "expected '{bad}' to be rejected");
+            assert!(
+                parse_hotkey(bad).is_err(),
+                "expected '{bad}' to be rejected"
+            );
         }
     }
 
@@ -495,7 +501,10 @@ mod tests {
 
         assert_eq!(hotkeys[2].id, 3);
         assert_eq!(hotkeys[2].delta, 2);
-        assert_eq!(hotkeys[2].parsed.modifiers, MOD_CONTROL | MOD_ALT | MOD_SHIFT);
+        assert_eq!(
+            hotkeys[2].parsed.modifiers,
+            MOD_CONTROL | MOD_ALT | MOD_SHIFT
+        );
         assert_eq!(hotkeys[2].parsed.vk, VK_UP);
 
         assert_eq!(hotkeys[3].id, 4);
@@ -568,7 +577,10 @@ mod tests {
         assert_eq!(summary, "Brightness: LG ULTRAGEAR 50, DELL S2715H 80");
 
         let tip = format_tooltip(Some(&summary), &[]);
-        assert_eq!(tip, "Switchboard\nBrightness: LG ULTRAGEAR 50, DELL S2715H 80");
+        assert_eq!(
+            tip,
+            "Switchboard\nBrightness: LG ULTRAGEAR 50, DELL S2715H 80"
+        );
 
         let report_with_skip = AdjustReport {
             skipped: vec![SkippedMonitor {

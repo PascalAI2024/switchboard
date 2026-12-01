@@ -147,7 +147,11 @@ fn format_once_report(report: &AdjustReport) -> String {
                 let _ = writeln!(out, "  {} ({}): {} -> {}", m.name, m.id, m.before, m.after);
             }
             Some(err) => {
-                let _ = writeln!(out, "  {} ({}): {} -> FAILED ({err})", m.name, m.id, m.before);
+                let _ = writeln!(
+                    out,
+                    "  {} ({}): {} -> FAILED ({err})",
+                    m.name, m.id, m.before
+                );
             }
         }
     }
@@ -170,9 +174,15 @@ mod tests {
 
     #[test]
     fn parses_cli_modes() {
-        assert_eq!(parse_cli_args(Vec::<&str>::new()).unwrap(), CliMode::Resident);
+        assert_eq!(
+            parse_cli_args(Vec::<&str>::new()).unwrap(),
+            CliMode::Resident
+        );
         assert_eq!(parse_cli_args(["--once", "10"]).unwrap(), CliMode::Once(10));
-        assert_eq!(parse_cli_args(["--once", "-10"]).unwrap(), CliMode::Once(-10));
+        assert_eq!(
+            parse_cli_args(["--once", "-10"]).unwrap(),
+            CliMode::Once(-10)
+        );
         assert_eq!(parse_cli_args(["--once=+2"]).unwrap(), CliMode::Once(2));
         assert_eq!(parse_cli_args(["--once=-2"]).unwrap(), CliMode::Once(-2));
         assert_eq!(parse_cli_args(["--help"]).unwrap(), CliMode::Help);

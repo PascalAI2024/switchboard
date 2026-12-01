@@ -389,7 +389,10 @@ pub fn run_resident() -> Result<(), String> {
 
     let atom = unsafe { RegisterClassExW(&wc) };
     if atom == 0 {
-        return Err(format!("RegisterClassExW failed: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "RegisterClassExW failed: {}",
+            io::Error::last_os_error()
+        ));
     }
     let class_guard = WindowClassGuard {
         class_name,
@@ -416,7 +419,10 @@ pub fn run_resident() -> Result<(), String> {
         )
     };
     if hwnd.is_null() {
-        return Err(format!("CreateWindowExW failed: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "CreateWindowExW failed: {}",
+            io::Error::last_os_error()
+        ));
     }
 
     let taskbar_created_w = encode_utf16_nul("TaskbarCreated");
@@ -427,7 +433,12 @@ pub fn run_resident() -> Result<(), String> {
     let mut taken_hotkeys = Vec::new();
     for hk in loaded.hotkeys {
         let ok = unsafe {
-            RegisterHotKey(hwnd, hk.id, hk.parsed.registration_modifiers(), hk.parsed.vk)
+            RegisterHotKey(
+                hwnd,
+                hk.id,
+                hk.parsed.registration_modifiers(),
+                hk.parsed.vk,
+            )
         };
         if ok != 0 {
             registered_hotkeys.push(hk);
@@ -493,7 +504,10 @@ fn acquire_single_instance_mutex() -> Result<Option<MutexGuard>, String> {
     let name_w = encode_utf16_nul(MUTEX_NAME);
     let handle = unsafe { CreateMutexW(ptr::null(), 0, name_w.as_ptr()) };
     if handle.is_null() {
-        return Err(format!("CreateMutexW failed: {}", io::Error::last_os_error()));
+        return Err(format!(
+            "CreateMutexW failed: {}",
+            io::Error::last_os_error()
+        ));
     }
 
     let last_err = unsafe { GetLastError() };

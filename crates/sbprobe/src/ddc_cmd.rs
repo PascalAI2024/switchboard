@@ -441,8 +441,9 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
         } else {
             let probe_error = match ddc::get_vcp(&monitor.id, ddc::VCP_BRIGHTNESS) {
                 Err(err) => err.to_string(),
-                Ok(_) => "monitor failed initial DDC/CI brightness probe during list_monitors"
-                    .to_owned(),
+                Ok(_) => {
+                    "monitor failed initial DDC/CI brightness probe during list_monitors".to_owned()
+                }
             };
             skipped.push(SkippedMonitorOutput {
                 monitor_id: monitor.id,
@@ -1161,9 +1162,11 @@ mod tests {
         let encoded = serde_json::to_string(&out).unwrap();
         assert!(encoded.contains("\"skipped\":[{\"monitorId\":\"DEL40BB-5&1234abcd&0&UID4353\""));
         assert!(encoded.contains("\"monitorName\":\"DELL S2715H\""));
-        assert!(encoded.contains(
-            "\"error\":\"Win32 GetVCPFeatureAndVCPFeatureReply failed: monitor busy\""
-        ));
+        assert!(
+            encoded.contains(
+                "\"error\":\"Win32 GetVCPFeatureAndVCPFeatureReply failed: monitor busy\""
+            )
+        );
 
         let text = format_set_all_text(&out);
         assert!(text.contains("1 monitors, 1 skipped"));
