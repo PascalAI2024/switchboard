@@ -121,7 +121,7 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>, CoreError> {
 /// Read a VCP feature code from the monitor identified by `id`.
 ///
 /// Re-opens the physical monitor handle fresh per call, enforces at least 50 ms
-/// between commands to the same monitor, and retries once after 100 ms on failure.
+/// between commands to the same monitor, and retries up to 3 times, 100 ms apart, on failure.
 pub fn get_vcp(id: &str, code: u8) -> Result<VcpValue, CoreError> {
     #[cfg(windows)]
     {
@@ -138,7 +138,7 @@ pub fn get_vcp(id: &str, code: u8) -> Result<VcpValue, CoreError> {
 ///
 /// Writes to read-only codes (`0xD6` power mode) are always refused. Re-opens
 /// the physical monitor handle fresh per call, enforces at least 50 ms between
-/// commands to the same monitor, and retries once after 100 ms on failure.
+/// commands to the same monitor, and retries up to 3 times, 100 ms apart, on failure.
 pub fn set_vcp(id: &str, code: u8, value: u16) -> Result<(), CoreError> {
     #[cfg(windows)]
     {

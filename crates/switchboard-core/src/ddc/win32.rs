@@ -47,8 +47,18 @@ const HKEY_LOCAL_MACHINE: HKey =
 /// Minimum delay enforced between consecutive DDC/CI commands to the same monitor.
 const MIN_COMMAND_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Delay before retrying a failed DDC/CI call once.
+/// Delay before retrying a failed DDC/CI call.
 const RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// Attempts for VCP reads and writes. Monitors drop DDC/CI replies now and then (the LG
+/// ULTRAGEAR here answered roughly one read in a dozen with an invalid command field), and
+/// ddcutil retries such transfers several times for the same reason. Writes set absolute
+/// values, so repeating one is safe.
+const VCP_ATTEMPTS: u32 = 4;
+
+/// Attempts for the capabilities string: slow, and monitors that lack it (the Dell S2715H)
+/// fail every time, so a second try is enough.
+const CAPABILITIES_ATTEMPTS: u32 = 2;
 
 static LAST_COMMAND_AT: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 
@@ -243,7 +253,7 @@ pub(super) fn list_monitors() -> Result<Vec<MonitorInfo>, DdcError> {
 }
 
 pub(super) fn get_vcp(id: &str, code: u8) -> Result<VcpValue, DdcError> {
-    run_with_retry(id, || {
+    run_with_retry(id, VCP_ATTEMPTS, || {
         let (phys, idx) = open_monitor_by_id(id)?;
         let handle = phys.as_slice()[idx].handle;
         get_vcp_raw(handle, code)
@@ -255,7 +265,7 @@ pub(super) fn set_vcp(id: &str, code: u8, value: u16) -> Result<(), DdcError> {
         return Err(DdcError::ReadOnlyCode(code));
     }
 
-    run_with_retry(id, || {
+    run_with_retry(id, VCP_ATTEMPTS, || {
         let (phys, idx) = open_monitor_by_id(id)?;
         let handle = phys.as_slice()[idx].handle;
         set_vcp_raw(handle, code, value)
@@ -264,7 +274,7 @@ pub(super) fn set_vcp(id: &str, code: u8, value: u16) -> Result<(), DdcError> {
 
 pub(super) fn capabilities(id: &str) -> Result<Option<String>, DdcError> {
     // Verify the target monitor exists before attempting capabilities (which may return None).
-    match run_with_retry(id, || {
+    match run_with_retry(id, CAPABILITIES_ATTEMPTS, || {
         let (phys, idx) = open_monitor_by_id(id)?;
         let handle = phys.as_slice()[idx].handle;
         get_capabilities_raw(handle)
@@ -296,24 +306,26 @@ fn record_command(id: &str) {
     map.insert(id.to_owned(), Instant::now());
 }
 
-fn run_with_retry<T, F>(id: &str, mut op: F) -> Result<T, DdcError>
+/// Run `op` up to `attempts` times, pacing commands per monitor and sleeping
+/// [`RETRY_DELAY`] between failures. A missing monitor is never retried.
+fn run_with_retry<T, F>(id: &str, attempts: u32, mut op: F) -> Result<T, DdcError>
 where
     F: FnMut() -> Result<T, DdcError>,
 {
     pace_monitor(id);
-    let first = op();
+    let mut result = op();
     record_command(id);
-
-    match first {
-        Ok(val) => Ok(val),
-        Err(DdcError::MonitorNotFound(msg)) => Err(DdcError::MonitorNotFound(msg)),
-        Err(_) => {
-            thread::sleep(RETRY_DELAY);
-            let second = op();
-            record_command(id);
-            second
+    for _ in 1..attempts.max(1) {
+        match result {
+            Ok(_) | Err(DdcError::MonitorNotFound(_)) => break,
+            Err(_) => {
+                thread::sleep(RETRY_DELAY);
+                result = op();
+                record_command(id);
+            }
         }
     }
+    result
 }
 
 fn open_monitor_by_id(target_id: &str) -> Result<(PhysicalMonitors, usize), DdcError> {
@@ -642,5 +654,46 @@ mod tests {
             mem::size_of::<PhysicalMonitor>(),
             mem::size_of::<Handle>() + 256
         );
+    }
+
+    fn flaky() -> DdcError {
+        DdcError::Win32 {
+            op: "GetVCPFeatureAndVCPFeatureReply",
+            source: std::io::Error::other("invalid command field"),
+        }
+    }
+
+    #[test]
+    fn retry_recovers_from_transient_failures_within_the_attempt_budget() {
+        let mut calls = 0;
+        let result = run_with_retry("TEST-retry-recovers", VCP_ATTEMPTS, || {
+            calls += 1;
+            if calls < 3 { Err(flaky()) } else { Ok(42u16) }
+        });
+        assert_eq!(result.unwrap(), 42);
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn retry_gives_up_after_the_attempt_budget() {
+        let mut calls = 0;
+        let result: Result<u16, DdcError> = run_with_retry("TEST-retry-gives-up", 2, || {
+            calls += 1;
+            Err(flaky())
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn retry_never_repeats_a_missing_monitor() {
+        let mut calls = 0;
+        let result: Result<u16, DdcError> =
+            run_with_retry("TEST-retry-missing", VCP_ATTEMPTS, || {
+                calls += 1;
+                Err(DdcError::MonitorNotFound("TEST".to_owned()))
+            });
+        assert!(matches!(result, Err(DdcError::MonitorNotFound(_))));
+        assert_eq!(calls, 1);
     }
 }
