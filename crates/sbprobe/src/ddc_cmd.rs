@@ -1,6 +1,7 @@
 //! `sbprobe ddc` subcommands: monitor enumeration, VCP read/safe-write/restore,
 //! multi-monitor `set-all`, and optional capabilities inspection.
 
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -129,6 +130,15 @@ struct VcpRoundTripEntry {
     after_restore: u16,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkippedMonitorOutput {
+    monitor_id: String,
+    monitor_name: String,
+    display_device: String,
+    error: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct VcpSetAllOutput {
@@ -138,6 +148,7 @@ struct VcpSetAllOutput {
     code_name: Option<String>,
     state_file: String,
     results: Vec<VcpRoundTripEntry>,
+    skipped: Vec<SkippedMonitorOutput>,
 }
 
 #[derive(Debug, Serialize)]
@@ -418,20 +429,45 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
     }
 
     let monitors = ddc::list_monitors().map_err(|e| e.to_string())?;
-    let targets: Vec<MonitorInfo> = monitors.into_iter().filter(|m| m.ddc).collect();
-    if targets.is_empty() {
-        return Err("no DDC-capable monitors found".to_owned());
+    if monitors.is_empty() {
+        return Err("no monitors found".to_owned());
+    }
+
+    let mut targets: Vec<MonitorInfo> = Vec::new();
+    let mut skipped: Vec<SkippedMonitorOutput> = Vec::new();
+    for monitor in monitors {
+        if monitor.ddc {
+            targets.push(monitor);
+        } else {
+            let probe_error = match ddc::get_vcp(&monitor.id, ddc::VCP_BRIGHTNESS) {
+                Err(err) => err.to_string(),
+                Ok(_) => "monitor failed initial DDC/CI brightness probe during list_monitors"
+                    .to_owned(),
+            };
+            skipped.push(SkippedMonitorOutput {
+                monitor_id: monitor.id,
+                monitor_name: monitor.name,
+                display_device: monitor.display_device,
+                error: probe_error,
+            });
+        }
     }
 
     // 1. Read and validate EVERY DDC-capable monitor before saving or writing any monitor.
     let mut originals: Vec<(MonitorInfo, VcpValue)> = Vec::with_capacity(targets.len());
     for monitor in targets {
-        let current = ddc::get_vcp(&monitor.id, params.code).map_err(|e| {
-            format!(
-                "failed to read VCP 0x{:02X} on {}: {e}",
-                params.code, monitor.id
-            )
-        })?;
+        let current = match ddc::get_vcp(&monitor.id, params.code) {
+            Ok(val) => val,
+            Err(err) => {
+                skipped.push(SkippedMonitorOutput {
+                    monitor_id: monitor.id,
+                    monitor_name: monitor.name,
+                    display_device: monitor.display_device,
+                    error: err.to_string(),
+                });
+                continue;
+            }
+        };
         ddc::validate_vcp_write(
             params.code,
             params.value,
@@ -440,6 +476,22 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
         )
         .map_err(|e| format!("validation failed for {}: {e}", monitor.id))?;
         originals.push((monitor, current));
+    }
+
+    if originals.is_empty() {
+        let out = VcpSetAllOutput {
+            code: params.code,
+            code_hex: format!("0x{:02X}", params.code),
+            code_name: ddc::vcp_code_name(params.code).map(str::to_owned),
+            state_file: params.state_file.display().to_string(),
+            results: Vec::new(),
+            skipped,
+        };
+        emit_set_all_output(&out, params.json)?;
+        return Err(format!(
+            "{} monitor(s) skipped (no DDC-capable monitors responded)",
+            out.skipped.len()
+        ));
     }
 
     // 2. Save ALL originals + fsync BEFORE writing any monitor.
@@ -579,27 +631,54 @@ fn cmd_set_all(params: &SetParams<'_>) -> Result<(), String> {
         code_name: ddc::vcp_code_name(params.code).map(str::to_owned),
         state_file: params.state_file.display().to_string(),
         results,
+        skipped,
     };
 
-    if params.json {
-        print_json(&out)?;
-    } else {
-        let code_label = format_code_label(params.code);
-        println!(
-            "DDC VCP {code_label} set-all round-trip complete ({} monitors, state file: {}):",
-            out.results.len(),
-            out.state_file
-        );
-        for entry in &out.results {
-            println!("  {} ({}):", entry.monitor_name, entry.monitor_id);
-            println!("    original:      {}", entry.original);
-            println!("    set_to:        {}", entry.set_to);
-            println!("    after_set:     {}", entry.after_set);
-            println!("    after_restore: {}", entry.after_restore);
-        }
+    emit_set_all_output(&out, params.json)?;
+
+    if !out.skipped.is_empty() {
+        return Err(format!(
+            "{} monitor(s) skipped because they did not answer DDC/CI",
+            out.skipped.len()
+        ));
     }
 
     Ok(())
+}
+
+fn emit_set_all_output(out: &VcpSetAllOutput, json: bool) -> Result<(), String> {
+    if json {
+        print_json(out)
+    } else {
+        print!("{}", format_set_all_text(out));
+        Ok(())
+    }
+}
+
+fn format_set_all_text(out: &VcpSetAllOutput) -> String {
+    let mut text = String::new();
+    let code_label = format_code_label(out.code);
+    let _ = writeln!(
+        text,
+        "DDC VCP {code_label} set-all round-trip complete ({} monitors, {} skipped, state file: {}):",
+        out.results.len(),
+        out.skipped.len(),
+        out.state_file
+    );
+    for entry in &out.results {
+        let _ = writeln!(text, "  {} ({}):", entry.monitor_name, entry.monitor_id);
+        let _ = writeln!(text, "    original:      {}", entry.original);
+        let _ = writeln!(text, "    set_to:        {}", entry.set_to);
+        let _ = writeln!(text, "    after_set:     {}", entry.after_set);
+        let _ = writeln!(text, "    after_restore: {}", entry.after_restore);
+    }
+    if !out.skipped.is_empty() {
+        let _ = writeln!(text, "Skipped monitors ({}):", out.skipped.len());
+        for s in &out.skipped {
+            let _ = writeln!(text, "  {} ({}): {}", s.monitor_name, s.monitor_id, s.error);
+        }
+    }
+    text
 }
 
 fn cmd_restore(state_file: &Path, json: bool) -> Result<(), String> {
@@ -1049,5 +1128,48 @@ mod tests {
 
         let msg = restore_failure_message(Path::new("state.json"), "boom");
         assert!(msg.contains("sbprobe ddc restore --state-file state.json"));
+    }
+
+    #[test]
+    fn set_all_output_reports_skipped_monitors_in_json_and_text() {
+        let out = VcpSetAllOutput {
+            code: ddc::VCP_BRIGHTNESS,
+            code_hex: "0x10".to_owned(),
+            code_name: Some("brightness".to_owned()),
+            state_file: "all.json".to_owned(),
+            results: vec![VcpRoundTripEntry {
+                monitor_id: "GSM778B-5&1234abcd&0&UID4352".to_owned(),
+                monitor_name: "LG ULTRAGEAR".to_owned(),
+                display_device: r"\\.\DISPLAY1".to_owned(),
+                code: ddc::VCP_BRIGHTNESS,
+                code_hex: "0x10".to_owned(),
+                code_name: Some("brightness".to_owned()),
+                state_file: "all.json".to_owned(),
+                original: 40,
+                set_to: 50,
+                after_set: 50,
+                after_restore: 40,
+            }],
+            skipped: vec![SkippedMonitorOutput {
+                monitor_id: "DEL40BB-5&1234abcd&0&UID4353".to_owned(),
+                monitor_name: "DELL S2715H".to_owned(),
+                display_device: r"\\.\DISPLAY2".to_owned(),
+                error: "Win32 GetVCPFeatureAndVCPFeatureReply failed: monitor busy".to_owned(),
+            }],
+        };
+
+        let encoded = serde_json::to_string(&out).unwrap();
+        assert!(encoded.contains("\"skipped\":[{\"monitorId\":\"DEL40BB-5&1234abcd&0&UID4353\""));
+        assert!(encoded.contains("\"monitorName\":\"DELL S2715H\""));
+        assert!(encoded.contains(
+            "\"error\":\"Win32 GetVCPFeatureAndVCPFeatureReply failed: monitor busy\""
+        ));
+
+        let text = format_set_all_text(&out);
+        assert!(text.contains("1 monitors, 1 skipped"));
+        assert!(text.contains("Skipped monitors (1):"));
+        assert!(text.contains(
+            "DELL S2715H (DEL40BB-5&1234abcd&0&UID4353): Win32 GetVCPFeatureAndVCPFeatureReply failed: monitor busy"
+        ));
     }
 }
