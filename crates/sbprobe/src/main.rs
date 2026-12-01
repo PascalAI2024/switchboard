@@ -865,15 +865,13 @@ fn state_device_from_info(info: &HidDeviceInfo) -> StateDevice {
 }
 
 fn write_and_fsync_state_file(path: &Path, state: &SettingStateFile) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| {
-                format!(
-                    "failed to create parent directory '{}' for state file: {e}",
-                    parent.display()
-                )
-            })?;
-        }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "failed to create parent directory '{}' for state file: {e}",
+                parent.display()
+            )
+        })?;
     }
 
     let json = serde_json::to_string_pretty(state)

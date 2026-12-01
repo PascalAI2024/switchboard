@@ -599,7 +599,7 @@ pub struct FeatureEntry {
 }
 
 /// Entry in a decoded `AdjustableDPI (0x2201)` supported DPI list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DpiEntry {
     Value { dpi: u16 },
@@ -676,12 +676,12 @@ pub fn decode_dpi_list(params: &[u8]) -> Result<DpiList, HidppError> {
                     "DPI range step cannot be 0".to_owned(),
                 ));
             }
-            let min = match entries.last() {
-                Some(&DpiEntry::Value { dpi }) => {
+            let min = match entries.last().copied() {
+                Some(DpiEntry::Value { dpi }) => {
                     entries.pop();
                     dpi
                 }
-                Some(&DpiEntry::Range { max, .. }) => max,
+                Some(DpiEntry::Range { max, .. }) => max,
                 None => {
                     return Err(HidppError::InvalidResponse(
                         "DPI range marker without preceding minimum value".to_owned(),
@@ -689,7 +689,7 @@ pub fn decode_dpi_list(params: &[u8]) -> Result<DpiList, HidppError> {
                 }
             };
             i += 1;
-            let Some(&max) = words.get(i) else {
+            let Some(max) = words.get(i).copied() else {
                 return Err(HidppError::InvalidResponse(
                     "DPI range marker without following maximum value".to_owned(),
                 ));
