@@ -3,7 +3,8 @@
 An open hub for Windows device settings: one app instead of a dozen vendor utilities.
 
 **Status: P2 (monitor control), as of 2026-12-01.** The app sets brightness, contrast and
-input source on DDC/CI monitors, one at a time or all at once (input changes ask first).
+input source per DDC/CI monitor (an input change asks first), and brightness and contrast on
+all monitors at once.
 `switchboard-resident`, an opt-in tray process of about 11 MB, adds global brightness
 hotkeys; the app starts and stops it and can launch it at sign-in. Devices are configured
 through JSON modules ([docs/MODULES.md](docs/MODULES.md)); today one device has a module, a
