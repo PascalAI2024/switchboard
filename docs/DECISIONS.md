@@ -82,8 +82,7 @@ defensible strategy against proprietary strip-mining of the module registry.
 permissive engine, copyleft registry) before merging the first external module
 contribution, because relicensing gets harder with every outside contributor.
 
-**Consequences.** Zero friction now; a dated obligation on the roadmap (tracked in
-PLAN.md P5).
+**Consequences.** Zero friction now; a dated obligation on the roadmap (phase P5).
 
 ---
 
@@ -148,7 +147,7 @@ scripts are not landed: they are archived on branch `archive/m3-etw` and in a bu
 capture source for P3.1 is open again. The candidate is recording the vendor app's own HID calls
 with Microsoft's debugger, which goes to the owner as a written plan before anything runs.
 
-**Consequences.** P3.1 as written in [PLAN.md](../PLAN.md) (a Wireshark/USBPcap wrapper) is not
+**Consequences.** P3.1 as originally planned (a Wireshark/USBPcap wrapper) is not
 reachable under the owner's no-install rule, and no capture file exists yet. P3.2 and later wait
 on a capture source. The labels format from `module watch` stays valid for any source that has
 timestamps.

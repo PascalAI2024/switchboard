@@ -76,8 +76,8 @@ contribution:
 
 The contributor's skill requirement collapses to "own the device and follow prompts."
 Whether step 3 produces usable drafts for messy protocols (checksums, session
-handshakes, encrypted transports) is the project's biggest open risk — P3 in
-[PLAN.md](../PLAN.md) exists to answer it early with real captures.
+handshakes, encrypted transports) is the project's biggest open risk — the capture
+phase (P3) exists to answer it early with real captures.
 
 ## Stack rationale (short form — full ADRs in DECISIONS.md)
 

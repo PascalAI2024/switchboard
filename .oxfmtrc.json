@@ -7,7 +7,6 @@
     "crates",
     "src-tauri",
     "docs",
-    "PLAN.md",
     "README.md",
     "bun.lock",
     "Cargo.lock",

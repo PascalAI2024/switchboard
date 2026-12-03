@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Establish the honest-scope boundary for Switchboard on Windows ([ADR-006](DECISIONS.md), [PLAN.md](../PLAN.md) P0.3): for each real test device on hand (including at least one keyboard and one mouse), record which HID top-level collections can be opened from unprivileged userspace, whether their report descriptors and Feature reports can be read, and which Output reports are declared.
+Establish the honest-scope boundary for Switchboard on Windows ([ADR-006](DECISIONS.md), plan item P0.3): for each real test device on hand (including at least one keyboard and one mouse), record which HID top-level collections can be opened from unprivileged userspace, whether their report descriptors and Feature reports can be read, and which Output reports are declared.
 
 Windows claims exclusive read/write ownership of system keyboard (`0x0001:0x0006`) and mouse
 (`0x0001:0x0002`) top-level collections. hidapi's Windows backend then retries the open with no

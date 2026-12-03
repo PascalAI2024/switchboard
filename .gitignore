@@ -35,3 +35,6 @@ dist-ssr
 
 # Local evidence (screenshots, logs, briefs)
 .evidence/
+
+# Internal planning notes
+PLAN.md

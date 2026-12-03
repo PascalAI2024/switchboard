@@ -5,10 +5,10 @@ The resident runs a single-instance Win32 message-only window (`HWND_MESSAGE`) o
 plain `GetMessageW` loop with direct Win32 FFI (`user32`, `shell32`, `kernel32`, `ole32`),
 no timers, no polling, no background threads, and no heap allocations while idle.
 
-## Footprint budget (PLAN P2.3)
+## Footprint budget (plan P2.3)
 
 - **Target (ARCHITECTURE.md):** single-digit MB RAM, zero background CPU.
-- **Hard gate (PLAN P2.3):** **fails the phase if Working Set > 25 MB RAM or any measurable
+- **Hard gate (plan P2.3):** **fails the phase if Working Set > 25 MB RAM or any measurable
   idle CPU** over a 60-second idle window.
 - **Dependencies:** `switchboard-core`, `serde`, and `serde_json` only.
 

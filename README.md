@@ -8,7 +8,7 @@ all monitors at once.
 `switchboard-resident`, an opt-in tray process of about 11 MB, adds global brightness
 hotkeys; the app starts and stops it and can launch it at sign-in. Devices are configured
 through JSON modules ([docs/MODULES.md](docs/MODULES.md)); today one device has a module, a
-Logitech LIGHTSPEED mouse. The capture pipeline for new modules is P3 in [PLAN.md](PLAN.md). "Switchboard" is a working codename.
+Logitech LIGHTSPEED mouse. The capture pipeline for new modules is the next phase (P3). "Switchboard" is a working codename.
 
 A typical Windows gaming or workstation PC accumulates a dozen vendor apps. Each has its
 own resident service, tray icon, and auto-updater. Together they do four basic jobs:
@@ -96,7 +96,6 @@ captures. The contributor's job collapses to following prompts on screen. Detail
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, the AI-assisted RE workflow |
 | [docs/MODULES.md](docs/MODULES.md) | Draft v0 spec for declarative device modules |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | ADRs: stack, scope, and license decisions with rationale |
-| [PLAN.md](PLAN.md) | Phased build plan with acceptance criteria. P0 is the scaffold. |
 
 ## License
 
